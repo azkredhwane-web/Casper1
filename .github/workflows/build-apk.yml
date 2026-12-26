@@ -1,6 +1,11 @@
 name: Build Casper APK
 on:
   workflow_dispatch:
+    inputs:
+      api_base:
+        description: "Deployed API base URL (e.g. https://casper-api.onrender.com/)"
+        required: false
+        type: string
   push:
     branches: [ main, master ]
 permissions:
@@ -26,10 +31,12 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build debug APK
+        env:
+          CASPER_API_BASE: ${{ github.event.inputs.api_base || vars.CASPER_API_BASE || 'http://10.0.2.2:8000/' }}
         run: |
           gradle wrapper --gradle-version 8.9
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon assembleDebug "-PCASPER_API_BASE=$CASPER_API_BASE"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

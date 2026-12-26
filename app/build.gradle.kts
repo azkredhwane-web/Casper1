@@ -5,6 +5,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+val casperApiBase = providers.gradleProperty("CASPER_API_BASE")
+    .orElse("http://10.0.2.2:8000/")
+    .get()
 android {
     namespace = "com.casper.app"
     compileSdk = 35
@@ -14,7 +17,11 @@ android {
         targetSdk = 35
         versionCode = 10
         versionName = "1.0.0"
-        buildConfigField("String", "DEFAULT_API_BASE", "\"http://10.0.2.2:8000/\"")
+        buildConfigField(
+            "String",
+            "DEFAULT_API_BASE",
+            "\"${casperApiBase.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+        )
         buildConfigField("String", "APP_API_TOKEN", "\"\"")
     }
     buildFeatures { compose = true; buildConfig = true }

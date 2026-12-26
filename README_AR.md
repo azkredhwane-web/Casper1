@@ -17,11 +17,21 @@
    `cd backend && docker compose up --build`
 4. افحص `http://localhost:8000/health`.
 
+## نشر خادم دائم
+رابط المنفذ المؤقت من بيئة التطوير ليس رابط استضافة، وقد تنتهي صلاحيته. لنشر الخادم:
+1. افتح [Render](https://render.com/) واربطه بمستودع `azkredhwane-web/Casper1`.
+2. أنشئ **Blueprint** من ملف `render.yaml` في جذر المستودع، ثم ابدأ النشر.
+3. بعد اكتماله، انسخ رابط الخدمة HTTPS واختبره بإضافة `/health`.
+4. من GitHub افتح **Settings → Secrets and variables → Actions → Variables** وأضف متغير `CASPER_API_BASE` بقيمة رابط الخدمة مع `/` في نهايته.
+5. شغّل **Build Casper APK** من تبويب Actions. أو أدخل الرابط مباشرة في حقل `api_base` عند تشغيل workflow يدوياً.
+
+الخدمة السحابية تحتاج `LLM_API_KEY` و`LLM_MODEL` في إعدادات Render لتفعيل إجابات النموذج؛ بدونهما يستجيب الخادم بوضعه المحلي. لا تضع مفتاح النموذج داخل تطبيق Android.
+
 ## تشغيل Android
 - افتح المجلد في Android Studio حديث.
 - استخدم JDK 17 وAndroid SDK 35.
 - نفّذ Gradle Sync ثم Run.
-- عنوان `10.0.2.2` مخصص للمحاكي للوصول إلى خادم الكمبيوتر.
+- عنوان `10.0.2.2` الافتراضي مخصص للمحاكي للوصول إلى خادم الكمبيوتر. لبناء التطبيق على عنوان استضافة دائم استخدم `-PCASPER_API_BASE=https://your-service.onrender.com/`.
 - على هاتف حقيقي، استبدل العنوان بعنوان الخادم على الشبكة أو بعنوان HTTPS منشور.
 - للاستخدام الإنتاجي، عطّل cleartext traffic واستخدم HTTPS وشهادة صحيحة.
 
@@ -39,4 +49,4 @@
 ## استخراج APK قابل للتثبيت
 أضيف GitHub Actions workflow في `.github/workflows/build-apk.yml`. ارفع محتويات المشروع إلى مستودع GitHub، ثم افتح تبويب Actions وشغّل `Build Casper APK` أو انتظر البناء بعد push. عند نجاح البناء، افتح نتيجة التشغيل ونزّل artifact باسم `casper-debug-apk`، ثم فك ضغطه وثبّت `app-debug.apk` على هاتف Android. قد يطلب الهاتف السماح بالتثبيت من هذا المصدر.
 
-مهم: هذه بيئة العمل الحالية لا تحتوي Android SDK أو Gradle، لذلك لم أتمكن من تجميع APK أو اختبار التثبيت هنا. ملف APK لا يُعد موجوداً حتى ينجح بناء Actions. ملف debug للتجربة فقط؛ إصدار النشر يحتاج مفتاح توقيع خاصاً وإعداد release.
+مهم: ملف APK لا يُعد موجوداً حتى ينجح بناء Actions. ملف debug للتجربة فقط؛ إصدار النشر يحتاج مفتاح توقيع خاصاً وإعداد release.
