@@ -1,0 +1,19 @@
+package com.casper.app.data
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class ChatRequest(
+    val message: String,
+    val conversationId: String,
+    val memory: List<String> = emptyList(),
+    val personality: String = "كاسبر شخصية مستقلة وذكية وعفوية، لها رأيها الخاص."
+)
+@Serializable
+data class ChatResponse(
+    val reply: String,
+    val source: String,
+    val conversationId: String,
+    val mood: String = "فضولي"
+)
+data class ChatMessage(val id: Long, val text: String, val fromUser: Boolean, val source: String = "")
