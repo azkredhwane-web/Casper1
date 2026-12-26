@@ -11,6 +11,10 @@ val casperApiBase = providers.gradleProperty("CASPER_API_BASE")
 android {
     namespace = "com.casper.app"
     compileSdk = 35
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
     defaultConfig {
         applicationId = "com.casper.app"
         minSdk = 26
@@ -23,6 +27,9 @@ android {
             "\"${casperApiBase.replace("\\", "\\\\").replace("\"", "\\\"")}\""
         )
         buildConfigField("String", "APP_API_TOKEN", "\"\"")
+    }
+    kotlinOptions {
+        jvmTarget = "17"
     }
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
