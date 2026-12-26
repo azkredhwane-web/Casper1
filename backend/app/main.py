@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 app = FastAPI(title="Casper API", version="1.0.0")
 API_KEY = os.getenv("LLM_API_KEY", "")
 BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-MODEL = os.getenv("LLM_MODEL", "")
+MODEL = os.getenv("LLM_MODEL", "gpt-4o")
 APP_TOKEN = os.getenv("APP_API_TOKEN", "")
 
 class ChatRequest(BaseModel):
