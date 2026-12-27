@@ -1,6 +1,11 @@
 package com.casper.app.search
 
 import android.os.Bundle
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.widget.Toast
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -17,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -145,6 +151,35 @@ private fun CasperSearchScreen(onBack: () -> Unit) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.OpenInBrowser, null, tint = SearchCyan, modifier = Modifier.size(15.dp))
                                     Text("فتح داخل كاسبر", color = SearchCyan, fontSize = 11.sp)
+                                    Spacer(Modifier.weight(1f))
+                                    if (isDirectFileUrl(result.url)) {
+                                        TextButton(onClick = {
+                                            runCatching {
+                                                val uri = Uri.parse(result.url)
+                                                val fileName = uri.lastPathSegment?.substringAfterLast('/')?.take(100)
+                                                    ?.ifBlank { "download.bin" } ?: "download.bin"
+                                                val request = DownloadManager.Request(uri)
+                                                    .setTitle(fileName)
+                                                    .setDescription("تنزيل عبر CASPER")
+                                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                                    .setAllowedOverMetered(true)
+                                                    .setAllowedOverRoaming(false)
+                                                    .setDestinationInExternalPublicDir(
+                                                        Environment.DIRECTORY_DOWNLOADS,
+                                                        "CASPER/$fileName"
+                                                    )
+                                                val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                                manager.enqueue(request)
+                                            }.onSuccess {
+                                                Toast.makeText(context, "بدأ تنزيل الملف إلى مجلد Downloads/CASPER.", Toast.LENGTH_LONG).show()
+                                            }.onFailure {
+                                                Toast.makeText(context, "تعذر بدء التنزيل: ${it.message}", Toast.LENGTH_LONG).show()
+                                            }
+                                        }) {
+                                            Icon(Icons.Default.Download, null, tint = SearchCyan)
+                                            Text("تنزيل", color = SearchCyan, fontSize = 11.sp)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -174,3 +209,13 @@ private fun CasperSearchScreen(onBack: () -> Unit) {
     }
 }
     }
+
+
+private fun isDirectFileUrl(value: String): Boolean {
+    val path = Uri.parse(value).lastPathSegment?.lowercase().orEmpty()
+    return listOf(
+        ".apk", ".zip", ".7z", ".rar", ".pdf", ".gguf", ".bin", ".json",
+        ".txt", ".csv", ".docx", ".xlsx", ".pptx", ".png", ".jpg", ".jpeg",
+        ".webp", ".mp3", ".mp4", ".jar"
+    ).any(path::endsWith)
+}
