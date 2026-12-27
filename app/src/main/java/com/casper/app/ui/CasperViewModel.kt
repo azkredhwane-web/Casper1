@@ -25,6 +25,8 @@ import com.casper.app.data.DeviceIdentity
 import com.casper.app.data.SavedMemoryEntity
 import com.casper.app.data.SelfUpdateRepository
 import com.casper.app.data.MiniAppEntity
+import com.casper.app.search.CasperSearchRepository
+import com.casper.app.search.CasperSearchResult
 import com.casper.app.workspace.CasperWorkspace
 import com.casper.app.workspace.WorkspaceArea
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +76,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val selfUpdater = SelfUpdateRepository(app)
     private val workspace = CasperWorkspace(app)
     private val localModelManager = LocalModelManager(app)
+    private val webSearch = CasperSearchRepository(app)
     private val localInferenceEngine = LocalInferenceEngine()
     val serverUrl: String
         get() = connectionPrefs.getString("server_url", BuildConfig.DEFAULT_API_BASE).orEmpty()
@@ -531,8 +534,19 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     fromUser = true,
                     imagePath = image?.second
                 ))
+                // Search the live web only when the user explicitly asks for current information.
+                val wantsSearch = image == null && shouldSearchWeb(text)
+                val webResults = if (wantsSearch) runCatching {
+                    webSearch.search(extractSearchQuery(text))
+                }.getOrElse { emptyList() } else emptyList()
+                val promptForAssistant = if (webResults.isNotEmpty()) {
+                    text + "\\n\\nنتائج بحث حديثة من الإنترنت (استخدمها للإجابة، ولا تضف حقائق غير موجودة فيها):\\n" +
+                        webResults.take(8).joinToString("\\n") { item ->
+                            "- ${item.title}: ${item.snippet} (المصدر: ${item.url})"
+                        }
+                } else text
                 val result = repo.answer(
-                    text,
+                    promptForAssistant,
                     session,
                     memory.toList(),
                     history,
@@ -540,11 +554,22 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     taskMode,
                     personalityPrompt(initialPersonality)
                 )
+                val finalReply = buildString {
+                    append(result.reply)
+                    if (wantsSearch && webResults.isEmpty()) {
+                        append("\\n\\nلم أتمكن من جلب نتائج الإنترنت الآن. تحقق من الاتصال وحاول مجدداً.")
+                    } else if (webResults.isNotEmpty()) {
+                        append("\\n\\nالمصادر التي عُثر عليها:")
+                        webResults.take(5).forEachIndexed { index, item ->
+                            append("\\n${index + 1}. ${item.title}\\n${item.url}")
+                        }
+                    }
+                }
                 dao.insertMessage(ChatMessageEntity(
                     conversationId = session,
-                    text = result.reply,
+                    text = finalReply,
                     fromUser = false,
-                    source = result.source
+                    source = if (webResults.isNotEmpty()) "web+\${result.source}" else result.source
                 ))
                 // Keep a rolling local transcript backup in CASPER Workspace.
                 runCatching {
@@ -603,6 +628,23 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    private fun shouldSearchWeb(text: String): Boolean {
+        val value = text.trim().lowercase(Locale("ar"))
+        val cues = listOf(
+            "ابحث", "بحث في الإنترنت", "ابحث في الانترنت", "على الإنترنت", "على الانترنت",
+            "آخر الأخبار", "اخر الاخبار", "اليوم", "حالياً", "حاليا", "最新", "آخر تحديث",
+            "اخر تحديث", "سعر اليوم", "ما الجديد", "مصادر", "مواقع"
+        )
+        return cues.any { value.contains(it) }
+    }
+
+    private fun extractSearchQuery(text: String): String {
+        return text.trim()
+            .removePrefix("ابحث عن").removePrefix("ابحث لي عن")
+            .removePrefix("ابحث في الإنترنت عن").removePrefix("ابحث في الانترنت عن")
+            .trim().ifBlank { text.trim() }
     }
 
     private fun prepareImage(uri: Uri): Pair<String, String> {
