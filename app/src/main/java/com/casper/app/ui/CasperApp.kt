@@ -1211,8 +1211,8 @@ private fun CasperDreams(modifier: Modifier = Modifier) {
 private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?) {
     val speakingTransition = rememberInfiniteTransition(label = "speaking")
     val mouthHeight by speakingTransition.animateFloat(
-        initialValue = 6f,
-        targetValue = if (speaking) 14f else 8f,
+        initialValue = 5f,
+        targetValue = if (speaking) 12f else 7f,
         animationSpec = infiniteRepeatable(
             animation = tween(220, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
@@ -1224,30 +1224,52 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
         animationSpec = tween(260),
         label = "eyes"
     )
-    Box(Modifier.size(52.dp).background(Color(0xFF101722), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-        avatarPath?.let { path ->
-            AsyncImage(
-                model = File(path),
-                contentDescription = "الصورة الشخصية المتحركة لكاسبر",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+    Box(
+        Modifier.size(54.dp)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFB7F4FF), Color(0xFF267FA5), Color(0xFF0B2943))
+                ),
+                RoundedCornerShape(19.dp)
             )
-        } ?: Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Eye(expression, eyeScale)
-                Eye(expression, eyeScale)
-            }
-            Spacer(Modifier.height(3.dp))
-            Text("✦", color = Cyan, fontSize = 16.sp)
-        }
+            .padding(3.dp),
+        contentAlignment = Alignment.Center
+    ) {
         Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = if (avatarPath == null) 6.dp else 4.dp)
-                .width(if (expression == "happy") 15.dp else 12.dp)
-                .height((mouthHeight / 2f).dp)
-                .background(Cyan.copy(alpha = 0.82f), RoundedCornerShape(50))
-        )
+            Modifier.fillMaxSize()
+                .background(
+                    Brush.verticalGradient(listOf(Color(0xFF244B68), Color(0xFF071B30))),
+                    RoundedCornerShape(16.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            avatarPath?.let { path ->
+                AsyncImage(
+                    model = File(path),
+                    contentDescription = "وجه كاسبر",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                )
+            } ?: Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(
+                    Modifier.padding(horizontal = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Eye(expression, eyeScale)
+                    Eye(expression, eyeScale)
+                }
+                Spacer(Modifier.height(5.dp))
+                Box(
+                    Modifier.width(if (expression == "happy") 17.dp else 12.dp)
+                        .height((mouthHeight / 2f).dp)
+                        .background(
+                            Brush.verticalGradient(listOf(Color.White, Cyan)),
+                            RoundedCornerShape(50)
+                        )
+                )
+            }
+        }
     }
 }
 @Composable
