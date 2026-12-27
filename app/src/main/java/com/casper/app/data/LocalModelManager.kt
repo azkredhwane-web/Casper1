@@ -12,7 +12,8 @@ import java.util.concurrent.TimeUnit
 
 /** Opt-in GGUF downloader. Models stay in app-private storage and are never bundled in the APK. */
 class LocalModelManager(context: Context) {
-    private val directory = File(context.applicationContext.filesDir, "local_models").apply { mkdirs() }
+    private val workspace = com.casper.app.workspace.CasperWorkspace(context)
+    private val directory = workspace.directory(com.casper.app.workspace.WorkspaceArea.MODELS)
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
