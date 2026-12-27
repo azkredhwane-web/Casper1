@@ -14,6 +14,15 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.unit.sp
+import com.casper.app.data.LocalModelCatalog
+import com.casper.app.data.LocalModelManager
+import kotlinx.coroutines.launch
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,6 +49,12 @@ private fun WorkspaceScreen(onBack: () -> Unit) {
     var files by remember { mutableStateOf(emptyList<File>()) }
     var refresh by remember { mutableIntStateOf(0) }
     var importStatus by remember { mutableStateOf("") }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
+    var downloadLabel by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val modelManager = remember { LocalModelManager(context) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
@@ -114,8 +129,51 @@ private fun WorkspaceScreen(onBack: () -> Unit) {
         } else {
             Text(labels[selected].orEmpty(), color = WorkspaceAccent, fontWeight = FontWeight.Bold)
             if (selected == WorkspaceArea.MODELS) {
-                Button(onClick = { modelPicker.launch(arrayOf("*/*")) }) {
-                    Text("استيراد نموذج GGUF من الهاتف")
+                val model = LocalModelCatalog.models.first()
+                val installed = modelManager.installedModels().any { it.name == model.fileName }
+                Text(if (installed) "النموذج مثبت على الهاتف" else "النموذج غير مثبت",
+                    color = if (installed) WorkspaceAccent else Color.LightGray, fontSize = 12.sp)
+                Text(model.displayName, color = Color.White, fontWeight = FontWeight.Bold)
+                Text("الحجم التقريبي: 639 MB • يحتاج اتصال إنترنت ومساحة فارغة كافية.",
+                    color = Color.LightGray, fontSize = 11.sp)
+                Text(model.notes, color = Color.LightGray, fontSize = 11.sp)
+                Button(
+                    enabled = !downloading && !installed,
+                    onClick = {
+                        downloading = true
+                        downloadProgress = 0f
+                        downloadLabel = "جارٍ الاتصال بمصدر النموذج..."
+                        scope.launch {
+                            try {
+                                val file = modelManager.download(model) { bytesDone, totalBytes ->
+                                    mainHandler.post {
+                                        downloadProgress = if (totalBytes > 0) (bytesDone.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+                                        downloadLabel = "تم تنزيل " + (bytesDone / 1024 / 1024) + " من " + (totalBytes / 1024 / 1024) + " MB"
+                                    }
+                                }
+                                files = workspace.list(WorkspaceArea.MODELS)
+                                refresh++
+                                importStatus = "اكتمل تنزيل النموذج والتحقق من ملفه: " + file.name
+                            } catch (e: Exception) {
+                                importStatus = e.message ?: "تعذر تنزيل النموذج."
+                            } finally {
+                                downloading = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6C4AB6))
+                ) {
+                    Text(if (installed) "النموذج مثبت" else if (downloading) "جارٍ التنزيل..." else "تنزيل النموذج مباشرة")
+                }
+                if (downloading) {
+                    LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth())
+                    Text(downloadLabel, color = WorkspaceAccent, fontSize = 11.sp)
+                    Text("اترك التطبيق مفتوحاً واتصال الإنترنت مستقراً حتى يكتمل التنزيل.",
+                        color = Color.LightGray, fontSize = 10.sp)
+                }
+                OutlinedButton(onClick = { modelPicker.launch(arrayOf("*/*")) }, enabled = !downloading) {
+                    Text("أو استيراد ملف GGUF من الهاتف")
                 }
             }
             key(refresh) {
