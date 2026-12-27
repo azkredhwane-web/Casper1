@@ -18,7 +18,7 @@ android {
         versionName = "1.1.0-local-ai"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++17", "-O3") } }
-        buildConfigField("String", "DEFAULT_API_BASE", "\"\${casperApiBase}\"")
+        buildConfigField("String", "DEFAULT_API_BASE", "\"${casperApiBase}\"")
         buildConfigField("String", "APP_API_TOKEN", "\"\\"")
     }
     signingConfigs {
