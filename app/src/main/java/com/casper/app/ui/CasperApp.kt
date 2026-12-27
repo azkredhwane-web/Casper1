@@ -3,10 +3,14 @@ package com.casper.app.ui
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +25,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,6 +34,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -41,6 +47,7 @@ private val Cyan = Color(0xFF53D7F5)
 
 @Composable
 fun CasperApp(vm: CasperViewModel) {
+    val context = LocalContext.current
     val state by vm.state.collectAsState()
     var input by remember { mutableStateOf("") }
     var showDreams by remember { mutableStateOf(false) }
@@ -97,6 +104,9 @@ fun CasperApp(vm: CasperViewModel) {
                 CasperTools(
                     query = input,
                     busy = state.busy,
+                    deviceId = vm.deviceBindingId,
+                    serverUrl = vm.serverUrl,
+                    appToken = vm.appToken,
                     onInputChange = { input = it },
                     onAnalyzeImage = { uri, question ->
                         showTools = false
@@ -110,13 +120,24 @@ fun CasperApp(vm: CasperViewModel) {
                         showTools = false
                         vm.generateImage(prompt)
                     },
+                    onSaveConnection = vm::saveConnectionSettings,
                     modifier = Modifier.weight(1f)
                 )
             } else if (showGames) {
                 CasperGames(Modifier.weight(1f))
             } else {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = false, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(state.messages, key = { it.id }) { msg -> MessageBubble(msg) }
+                    items(state.messages, key = { it.id }) {
+                        MessageBubble(it) {
+                            if (!vm.speak(it.text)) {
+                                Toast.makeText(
+                                    context,
+                                    "محرك النطق العربي غير جاهز أو غير متوفر.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
                     if (state.busy) item { Text("كاسبر يفكر…", color = Cyan, modifier = Modifier.padding(8.dp)) }
                 }
             }
@@ -146,14 +167,20 @@ fun CasperApp(vm: CasperViewModel) {
 private fun CasperTools(
     query: String,
     busy: Boolean,
+    deviceId: String,
+    serverUrl: String,
+    appToken: String,
     onInputChange: (String) -> Unit,
     onAnalyzeImage: (Uri, String) -> Unit,
     onAnalyzeBitmap: (Bitmap, String) -> Unit,
     onGenerateImage: (String) -> Unit,
+    onSaveConnection: (String, String) -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var status by remember { mutableStateOf("") }
+    var editedServerUrl by remember { mutableStateOf(serverUrl) }
+    var editedAppToken by remember { mutableStateOf(appToken) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onAnalyzeImage(uri, query)
     }
@@ -190,7 +217,10 @@ private fun CasperTools(
         }
     }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Text("أدوات كاسبر", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("اكتب استعلاماً أو رقماً في خانة المحادثة، ثم اختر أداة. لا تُجرى مكالمات أو مشاركات دون تأكيدك.", color = Color.LightGray, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -255,6 +285,38 @@ private fun CasperTools(
             ) { Text("إنشاء صورة") }
         }
         Text("تحليل الصور يرسل الصورة إلى مزود الذكاء الاصطناعي. إنشاء الصور قد يستهلك رصيد API.", color = Color.LightGray, fontSize = 12.sp)
+        HorizontalDivider(color = Color.Gray)
+        Text("ربط هذا الهاتف", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("رمز الجهاز: ${deviceId.take(12)}…", color = Color.LightGray, fontSize = 12.sp)
+        OutlinedButton(onClick = {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Casper device ID", deviceId))
+            status = "نُسخ رمز الجهاز. أضفه في Render باسم APP_ALLOWED_DEVICE_ID."
+        }) { Text("نسخ رمز الربط") }
+        OutlinedTextField(
+            value = editedServerUrl,
+            onValueChange = { editedServerUrl = it },
+            label = { Text("رابط الخادم") },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = editedAppToken,
+            onValueChange = { editedAppToken = it },
+            label = { Text("رمز الخادم") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Button(onClick = {
+            status = if (onSaveConnection(editedServerUrl, editedAppToken)) {
+                "حُفظت إعدادات الخادم على هذا الهاتف."
+            } else {
+                "رابط الخادم غير صالح؛ استخدم عنواناً يبدأ بـ https://."
+            }
+        }) { Text("حفظ إعدادات الخادم") }
         if (status.isNotBlank()) Text(status, color = Cyan, fontSize = 13.sp)
     }
 }
@@ -453,13 +515,24 @@ private fun CasperBotFace(mood: String) {
     }
 }
 @Composable
-private fun MessageBubble(msg: ChatMessage) {
+private fun MessageBubble(msg: ChatMessage, onSpeak: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (msg.fromUser) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier.widthIn(max = 300.dp).background(if (msg.fromUser) Color(0xFF075B80) else Panel,
                 RoundedCornerShape(18.dp)).padding(12.dp)
         ) {
-            if (!msg.fromUser) Text("كاسبر", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            if (!msg.fromUser) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("كاسبر", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    IconButton(onClick = onSpeak, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Default.VolumeUp,
+                            contentDescription = "اقرأ الرد بصوت",
+                            tint = Cyan
+                        )
+                    }
+                }
+            }
             Text(msg.text, color = Color.White, fontSize = 14.sp)
             msg.imagePath?.let { path ->
                 AsyncImage(

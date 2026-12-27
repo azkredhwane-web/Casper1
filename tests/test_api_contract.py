@@ -1,11 +1,20 @@
+import pytest
 from fastapi.testclient import TestClient
 from backend.app.main import app
+
+DEVICE_HEADERS = {"X-Casper-Device-ID": "test-device"}
+
+@pytest.fixture(autouse=True)
+def configured_device(monkeypatch):
+    import backend.app.main as main
+    monkeypatch.setattr(main, "APP_ALLOWED_DEVICE_ID", "test-device")
 
 def test_health():
     client = TestClient(app)
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    assert response.json()["device_bound"] is True
 
 def test_local_fallback_contract(monkeypatch):
     import backend.app.main as main
@@ -17,7 +26,7 @@ def test_local_fallback_contract(monkeypatch):
         "conversationId": "test-session",
         "memory": [],
         "personality": "كاسبر"
-    })
+    }, headers=DEVICE_HEADERS)
     assert response.status_code == 200
     body = response.json()
     assert body["source"] == "local"
@@ -30,7 +39,7 @@ def test_app_token_is_required_when_configured(monkeypatch):
     response = client.post("/v1/chat", json={
         "message": "مرحبا",
         "conversationId": "test-session"
-    })
+    }, headers=DEVICE_HEADERS)
     assert response.status_code == 401
 
 def test_cloud_chat_forwards_local_conversation_history(monkeypatch):
@@ -69,7 +78,7 @@ def test_cloud_chat_forwards_local_conversation_history(monkeypatch):
             {"role": "assistant", "content": "ما أكثر ما يثير فضولك؟"}
         ],
         "imageData": "data:image/jpeg;base64,aGVsbG8="
-    })
+    }, headers=DEVICE_HEADERS)
 
     assert response.status_code == 200
     assert response.json()["reply"] == "رد مستقل"
@@ -111,7 +120,11 @@ def test_image_generation_uses_configured_openai_model(monkeypatch):
             return FakeResponse()
 
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
-    response = TestClient(app).post("/v1/images/generate", json={"prompt": "سماء مرصعة بالنجوم"})
+    response = TestClient(app).post(
+        "/v1/images/generate",
+        json={"prompt": "سماء مرصعة بالنجوم"},
+        headers=DEVICE_HEADERS
+    )
 
     assert response.status_code == 200
     assert response.json() == {"imageData": "aGVsbG8="}
@@ -121,7 +134,11 @@ def test_image_generation_uses_configured_openai_model(monkeypatch):
 def test_image_generation_requires_app_token_when_configured(monkeypatch):
     import backend.app.main as main
     monkeypatch.setattr(main, "APP_TOKEN", "test-secret")
-    response = TestClient(app).post("/v1/images/generate", json={"prompt": "رسم نجوم"})
+    response = TestClient(app).post(
+        "/v1/images/generate",
+        json={"prompt": "رسم نجوم"},
+        headers=DEVICE_HEADERS
+    )
     assert response.status_code == 401
 
 def test_image_analysis_requires_configured_model(monkeypatch):
@@ -131,5 +148,23 @@ def test_image_analysis_requires_configured_model(monkeypatch):
         "message": "صف الصورة",
         "conversationId": "test-session",
         "imageData": "data:image/jpeg;base64,aGVsbG8="
-    })
+    }, headers=DEVICE_HEADERS)
+    assert response.status_code == 503
+
+def test_chat_rejects_a_different_device(monkeypatch):
+    response = TestClient(app).post(
+        "/v1/chat",
+        json={"message": "مرحبا", "conversationId": "test-session"},
+        headers={"X-Casper-Device-ID": "other-device"}
+    )
+    assert response.status_code == 403
+
+def test_chat_fails_closed_when_device_is_not_bound(monkeypatch):
+    import backend.app.main as main
+    monkeypatch.setattr(main, "APP_ALLOWED_DEVICE_ID", "")
+    response = TestClient(app).post(
+        "/v1/chat",
+        json={"message": "مرحبا", "conversationId": "test-session"},
+        headers=DEVICE_HEADERS
+    )
     assert response.status_code == 503

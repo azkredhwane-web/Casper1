@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
+import android.speech.tts.TextToSpeech
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.casper.app.data.CasperDatabase
@@ -14,6 +15,7 @@ import com.casper.app.data.ChatMessage
 import com.casper.app.data.ChatMessageEntity
 import com.casper.app.data.ChatRepository
 import com.casper.app.data.ChatTurn
+import com.casper.app.data.DeviceIdentity
 import com.casper.app.data.SavedMemoryEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -36,13 +39,18 @@ data class CasperState(
 
 class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("casper_learning", android.content.Context.MODE_PRIVATE)
+    private val connectionPrefs = app.getSharedPreferences("casper_connection", android.content.Context.MODE_PRIVATE)
     private val database = CasperDatabase.create(app)
     private val dao = database.casperDao()
+    val deviceBindingId = DeviceIdentity.hashedAndroidId(app)
     private val memory = mutableListOf<String>()
-    private val repo = ChatRepository(
-        baseUrl = BuildConfig.DEFAULT_API_BASE,
-        appToken = BuildConfig.APP_API_TOKEN
-    )
+    private var speechReady = false
+    private var textToSpeech: TextToSpeech? = null
+    private var repo = createRepository()
+    val serverUrl: String
+        get() = connectionPrefs.getString("server_url", BuildConfig.DEFAULT_API_BASE).orEmpty()
+    val appToken: String
+        get() = connectionPrefs.getString("app_token", BuildConfig.APP_API_TOKEN).orEmpty()
     private val session = prefs.getString("conversation_id", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("conversation_id", it).apply()
     }
@@ -57,6 +65,13 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        textToSpeech = TextToSpeech(app) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val languageResult = textToSpeech?.setLanguage(Locale("ar"))
+                speechReady = languageResult != TextToSpeech.LANG_MISSING_DATA &&
+                    languageResult != TextToSpeech.LANG_NOT_SUPPORTED
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             initialization.await()
             dao.observeMessages(session).collect { stored ->
@@ -124,6 +139,31 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    fun saveConnectionSettings(serverUrl: String, appToken: String): Boolean {
+        val normalizedUrl = serverUrl.trim().trimEnd('/') + "/"
+        val uri = Uri.parse(normalizedUrl)
+        if (uri.host.isNullOrBlank() || uri.scheme !in setOf("https", "http")) return false
+        connectionPrefs.edit()
+            .putString("server_url", normalizedUrl)
+            .putString("app_token", appToken.trim())
+            .apply()
+        repo = createRepository()
+        return true
+    }
+
+    fun speak(text: String): Boolean {
+        val engine = textToSpeech ?: return false
+        if (!speechReady) return false
+        engine.stop()
+        return engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString()) != TextToSpeech.ERROR
+    }
+
+    private fun createRepository() = ChatRepository(
+        baseUrl = serverUrl,
+        appToken = appToken,
+        deviceId = deviceBindingId
+    )
 
     private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?) {
         if (text.isBlank() || _state.value.busy) return
@@ -248,6 +288,8 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         super.onCleared()
+        textToSpeech?.stop()
+        textToSpeech?.shutdown()
         database.close()
     }
 

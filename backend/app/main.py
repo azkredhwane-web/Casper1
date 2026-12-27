@@ -1,5 +1,6 @@
 import os
 import logging
+import hmac
 from typing import List, Literal
 import httpx
 from fastapi import FastAPI, Header, HTTPException
@@ -20,6 +21,13 @@ BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 MODEL = os.getenv("LLM_MODEL", "gpt-4o")
 IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gpt-image-1")
 APP_TOKEN = os.getenv("APP_API_TOKEN", "")
+APP_ALLOWED_DEVICE_ID = os.getenv("APP_ALLOWED_DEVICE_ID", "").strip()
+
+def verify_device_id(device_id: str | None) -> None:
+    if not APP_ALLOWED_DEVICE_ID:
+        raise HTTPException(status_code=503, detail="Device binding is not configured")
+    if not device_id or not hmac.compare_digest(device_id, APP_ALLOWED_DEVICE_ID):
+        raise HTTPException(status_code=403, detail="This device is not authorized")
 
 class ChatTurn(BaseModel):
     role: Literal["user", "assistant"]
@@ -45,10 +53,19 @@ def local_reply(message: str) -> str:
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "cloud_configured": bool(API_KEY and MODEL)}
+    return {
+        "status": "ok",
+        "cloud_configured": bool(API_KEY and MODEL),
+        "device_bound": bool(APP_ALLOWED_DEVICE_ID)
+    }
 
 @app.post("/v1/chat", response_model=ChatResponse)
-async def chat(req: ChatRequest, x_casper_token: str | None = Header(default=None)):
+async def chat(
+    req: ChatRequest,
+    x_casper_token: str | None = Header(default=None),
+    x_casper_device_id: str | None = Header(default=None)
+):
+    verify_device_id(x_casper_device_id)
     if APP_TOKEN and x_casper_token != APP_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid app token")
     if req.imageData and (not API_KEY or not MODEL):
@@ -98,7 +115,12 @@ async def chat(req: ChatRequest, x_casper_token: str | None = Header(default=Non
                             conversationId=req.conversationId, mood="متأمل")
 
 @app.post("/v1/images/generate", response_model=ImageGenerationResponse)
-async def generate_image(req: ImageGenerationRequest, x_casper_token: str | None = Header(default=None)):
+async def generate_image(
+    req: ImageGenerationRequest,
+    x_casper_token: str | None = Header(default=None),
+    x_casper_device_id: str | None = Header(default=None)
+):
+    verify_device_id(x_casper_device_id)
     if APP_TOKEN and x_casper_token != APP_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid app token")
     if not API_KEY or not IMAGE_MODEL:

@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
 class ChatRepository(
     private val baseUrl: String,
     private val appToken: String = "",
+    private val deviceId: String,
     private val localBrain: LocalBrain = LocalBrain()
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -38,6 +39,7 @@ class ChatRepository(
                 .url(baseUrl.trimEnd('/') + "/v1/chat")
                 .apply {
                     if (appToken.isNotBlank()) addHeader("X-Casper-Token", appToken)
+                    addHeader("X-Casper-Device-ID", deviceId)
                 }
                 .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
@@ -62,6 +64,7 @@ class ChatRepository(
             .url(baseUrl.trimEnd('/') + "/v1/images/generate")
             .apply {
                 if (appToken.isNotBlank()) addHeader("X-Casper-Token", appToken)
+                addHeader("X-Casper-Device-ID", deviceId)
             }
             .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
