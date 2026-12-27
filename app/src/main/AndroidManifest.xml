@@ -18,6 +18,7 @@
         android:label="كاسبر" android:usesCleartextTraffic="true">
         <meta-data android:name="com.casper.owner" android:value="رضوان علي زروقي"/>
         <activity android:name=".workspace.CasperWorkspaceActivity" android:exported="false" android:label="CASPER Workspace" />
+        <activity android:name=".monitor.CasperMonitorActivity" android:exported="false" android:label="CASPER Monitor" />
         <activity android:name=".search.CasperSearchActivity" android:exported="false" android:label="CASPER Search" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
