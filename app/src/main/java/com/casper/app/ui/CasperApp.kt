@@ -540,6 +540,25 @@ private fun CasperTools(
         Text("ملفات الهاتف والحماية", color = Color.White, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+            }) { Text("Wi-Fi") }
+            OutlinedButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_DATA_USAGE_SETTINGS))
+            }) { Text("البيانات") }
+            OutlinedButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS))
+            }) { Text("الطيران") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_NIGHT_DISPLAY_SETTINGS))
+            }) { Text("الإضاءة الليلية") }
+            OutlinedButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            }) { Text("الشاشة والنوم") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
                 mediaPermission.launch(
                     arrayOf(
                         Manifest.permission.READ_MEDIA_IMAGES,
