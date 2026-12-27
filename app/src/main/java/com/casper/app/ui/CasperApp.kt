@@ -1186,7 +1186,7 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
         animationSpec = tween(260),
         label = "eyes"
     )
-    Box(Modifier.size(174.dp).background(Color(0xFF101722), RoundedCornerShape(42.dp)), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(252.dp).background(Color(0xFF101722), RoundedCornerShape(42.dp)), contentAlignment = Alignment.Center) {
         avatarPath?.let { path ->
             AsyncImage(
                 model = File(path),
