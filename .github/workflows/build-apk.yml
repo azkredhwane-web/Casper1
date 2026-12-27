@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       api_base:
-        description: "Deployed API base URL (e.g. https://casper-api.onrender.com/)"
+        description: "Optional API base URL for separate online tools"
         required: false
         type: string
   push:
@@ -24,11 +24,11 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-      - name: Set up Android SDK
+          java-version: "17"
+      - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -52,5 +52,5 @@ jobs:
         run: |
           gh release create "casper-build-${GITHUB_RUN_NUMBER}" app/build/outputs/apk/debug/app-debug.apk \
             --title "Casper build ${GITHUB_RUN_NUMBER}" \
-            --notes "Debug APK generated automatically by GitHub Actions." \
+            --notes "Debug APK with local llama.cpp inference." \
             --prerelease --repo "${GITHUB_REPOSITORY}"
