@@ -48,7 +48,8 @@ jobs:
         run: |
           gradle wrapper --gradle-version 8.9
           chmod +x gradlew
-          test -n "$CASPER_STORE_PASSWORD" && test -n "$CASPER_KEY_ALIAS" && test -n "$CASPER_KEY_PASSWORD"\n          ./gradlew --no-daemon testDebugUnitTest assembleRelease "-PCASPER_API_BASE=$CASPER_API_BASE"
+          test -n "$CASPER_STORE_PASSWORD" && test -n "$CASPER_KEY_ALIAS" && test -n "$CASPER_KEY_PASSWORD"
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease "-PCASPER_API_BASE=$CASPER_API_BASE"
           rm -f app/casper-release.jks
       - name: Upload APK
         uses: actions/upload-artifact@v4
