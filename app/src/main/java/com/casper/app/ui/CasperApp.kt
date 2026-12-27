@@ -49,6 +49,7 @@ import coil.compose.AsyncImage
 import com.casper.app.data.ChatMessage
 import com.casper.app.search.CasperSearchActivity
 import com.casper.app.workspace.CasperWorkspaceActivity
+import com.casper.app.monitor.CasperMonitorActivity
 import com.casper.app.service.CasperOverlayService
 import java.io.File
 import java.time.LocalDateTime
@@ -82,6 +83,9 @@ fun CasperApp(vm: CasperViewModel) {
                 }
                 TextButton(onClick = { context.startActivity(Intent(context, CasperWorkspaceActivity::class.java)) }) {
                     Text("مساحتي", color = Cyan)
+                }
+                TextButton(onClick = { context.startActivity(Intent(context, CasperMonitorActivity::class.java)) }) {
+                    Text("المتابعة", color = Cyan)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
