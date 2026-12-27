@@ -41,10 +41,11 @@ class ChatRepository(
 
         val engine = localInferenceEngine
         val model = runCatching { modelProvider() }.getOrNull()
+        var inferenceIssue: String? = null
         if (engine != null && model != null) {
             try {
                 if (!engine.isLoaded() && !engine.load(model)) {
-                    throw IllegalStateException("تعذر تحميل ملف النموذج المحلي.")
+                    throw IllegalStateException("تعذر تحميل ملف GGUF من مجلد النماذج.")
                 }
                 val prompt = buildString {
                     append("<|im_start|>system\n")
@@ -68,11 +69,24 @@ class ChatRepository(
                 if (generated.isNotBlank()) {
                     return ChatResponse(generated, "local-model", conversationId, "متفاعل")
                 }
-            } catch (_: Exception) {
-                // Fall back honestly if the optional local model cannot run.
+                inferenceIssue = "محرك النموذج أعاد إجابة فارغة."
+            } catch (exception: Exception) {
+                inferenceIssue = exception.message ?: exception.javaClass.simpleName
             }
+        } else if (model == null) {
+            inferenceIssue = "لم يعثر التطبيق على ملف GGUF صالح داخل مجلد «مساحتي/نماذج الذكاء الاصطناعي»."
+        } else if (engine == null) {
+            inferenceIssue = "محرك الاستدلال المحلي غير مهيأ."
         }
-        return localBrain.answer(message, conversationId, memory, history)
+
+        // Never hide local inference failures behind the generic fallback response.
+        val fallback = localBrain.answer(message, conversationId, memory, history)
+        return ChatResponse(
+            reply = fallback.reply + "\n\nتشخيص كاسبر: " + (inferenceIssue ?: "النموذج المحلي غير متاح."),
+            source = "local-fallback",
+            conversationId = conversationId,
+            mood = fallback.mood
+        )
     }
 
     fun generateImage(prompt: String): String {
