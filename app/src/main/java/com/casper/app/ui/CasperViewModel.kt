@@ -23,6 +23,8 @@ import com.casper.app.data.DeviceIdentity
 import com.casper.app.data.SavedMemoryEntity
 import com.casper.app.data.SelfUpdateRepository
 import com.casper.app.data.MiniAppEntity
+import com.casper.app.workspace.CasperWorkspace
+import com.casper.app.workspace.WorkspaceArea
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +68,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private var textToSpeech: TextToSpeech? = null
     private var repo = createRepository()
     private val selfUpdater = SelfUpdateRepository(app)
+    private val workspace = CasperWorkspace(app)
     val serverUrl: String
         get() = connectionPrefs.getString("server_url", BuildConfig.DEFAULT_API_BASE).orEmpty()
     val appToken: String
@@ -130,6 +133,28 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
 
     fun send(text: String) {
         val clean = text.trim()
+        when {
+            clean.startsWith("احفظ الأمر:") -> {
+                val command = clean.removePrefix("احفظ الأمر:").trim()
+                if (command.isNotBlank()) {
+                    runCatching { workspace.saveCommand("command_${System.currentTimeMillis()}", command) }
+                    _state.value = _state.value.copy(messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(), "حفظت الأمر في مساحة كاسبر المحلية.", false, "local"
+                    ))
+                }
+                return
+            }
+            clean.startsWith("احفظ معرفة:") -> {
+                val note = clean.removePrefix("احفظ معرفة:").trim()
+                if (note.isNotBlank()) {
+                    runCatching { workspace.saveKnowledge("knowledge_${System.currentTimeMillis()}", note) }
+                    _state.value = _state.value.copy(messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(), "حفظت المعلومة في مساحة المعرفة المحلية.", false, "local"
+                    ))
+                }
+                return
+            }
+        }
         val hasFemale = clean.contains("أنثى") || clean.contains("أنثوية") || clean.contains("امرأة")
         val hasMale = clean.contains("ذكر") || clean.contains("رجولة") || clean.contains("رجل")
         if (hasFemale || hasMale || clean.contains("ثنائي")) {
@@ -513,6 +538,19 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     fromUser = false,
                     source = result.source
                 ))
+                // Archive code/build outputs as immutable local revisions.
+                if (taskMode.contains("code", ignoreCase = true) ||
+                    taskMode.contains("build", ignoreCase = true) ||
+                    text.contains("اكتب كود", ignoreCase = true) ||
+                    text.contains("أنشئ كود", ignoreCase = true)) {
+                    runCatching {
+                        workspace.saveRevision(
+                            "assistant_output.txt",
+                            result.reply.toByteArray(Charsets.UTF_8),
+                            "طلب: ${text.take(300)}"
+                        )
+                    }.onFailure { Log.w("CasperWorkspace", "Could not archive code output", it) }
+                }
                 _state.value = _state.value.copy(
                     busy = false,
                     mood = result.mood,
