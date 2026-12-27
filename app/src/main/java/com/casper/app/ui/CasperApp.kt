@@ -563,6 +563,28 @@ private fun CasperTools(
                 }
             }) { Text("إرسال إيميل") }
         }
+        Text("ربط أدوات خارجية", color = Color.White, fontWeight = FontWeight.Bold)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val externalLinks = listOf(
+                "واتساب" to "https://wa.me/?text=${Uri.encode(query)}",
+                "تليجرام" to "https://t.me/share/url?url=&text=${Uri.encode(query)}",
+                "فيسبوك" to "https://www.facebook.com/sharer/sharer.php?u=${Uri.encode("https://example.com")}&quote=${Uri.encode(query)}",
+                "إكس" to "https://x.com/intent/tweet?text=${Uri.encode(query)}",
+                "إنستغرام" to "https://www.instagram.com/"
+            )
+            externalLinks.forEach { (name, url) ->
+                OutlinedButton(onClick = {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: ActivityNotFoundException) {
+                        status = "تعذر فتح $name."
+                    }
+                }) { Text(name) }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
                 locationPermission.launch(
