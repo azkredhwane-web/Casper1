@@ -173,3 +173,5 @@ private fun CasperSearchScreen(onBack: () -> Unit) {
         }
     }
 }
+    }
+}
