@@ -34,7 +34,6 @@ Java_com_casper_app_data_LocalInferenceEngine_nativeLoadModel(
     llama_backend_init();
     llama_model_params params = llama_model_default_params();
     params.n_gpu_layers = 0;
-    params.use_mmap = true;
     llama_model * model = llama_model_load_from_file(modelPath.c_str(), params);
     if (!model) {
         LOGE("Unable to load GGUF model: %s", modelPath.c_str());
