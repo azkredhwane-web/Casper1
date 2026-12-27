@@ -15,11 +15,15 @@
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <application android:name=".CasperApplication" android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:label="كاسبر" android:usesCleartextTraffic="true">
+        android:label="كاسبر" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:usesCleartextTraffic="true">
         <meta-data android:name="com.casper.owner" android:value="رضوان علي زروقي"/>
         <activity android:name=".workspace.CasperWorkspaceActivity" android:exported="false" android:label="CASPER Workspace" />
         <activity android:name=".monitor.CasperMonitorActivity" android:exported="false" android:label="CASPER Monitor" />
         <activity android:name=".search.CasperSearchActivity" android:exported="false" android:label="CASPER Search" />
+        <receiver android:name=".CasperHomeWidget" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/casper_widget_info"/>
+        </receiver>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
