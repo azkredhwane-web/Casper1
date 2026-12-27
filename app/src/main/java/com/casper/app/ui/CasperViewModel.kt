@@ -540,8 +540,8 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     webSearch.search(extractSearchQuery(text))
                 }.getOrElse { emptyList() } else emptyList()
                 val promptForAssistant = if (webResults.isNotEmpty()) {
-                    text + "\\n\\nنتائج بحث حديثة من الإنترنت (استخدمها للإجابة، ولا تضف حقائق غير موجودة فيها):\\n" +
-                        webResults.take(8).joinToString("\\n") { item ->
+                    text + "\n\nنتائج بحث حديثة من الإنترنت (استخدمها للإجابة، ولا تضف حقائق غير موجودة فيها):\n" +
+                        webResults.take(8).joinToString("\n") { item ->
                             "- ${item.title}: ${item.snippet} (المصدر: ${item.url})"
                         }
                 } else text
@@ -557,11 +557,11 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 val finalReply = buildString {
                     append(result.reply)
                     if (wantsSearch && webResults.isEmpty()) {
-                        append("\\n\\nلم أتمكن من جلب نتائج الإنترنت الآن. تحقق من الاتصال وحاول مجدداً.")
+                        append("\n\nلم أتمكن من جلب نتائج الإنترنت الآن. تحقق من الاتصال وحاول مجدداً.")
                     } else if (webResults.isNotEmpty()) {
-                        append("\\n\\nالمصادر التي عُثر عليها:")
+                        append("\n\nالمصادر التي عُثر عليها:")
                         webResults.take(5).forEachIndexed { index, item ->
-                            append("\\n${index + 1}. ${item.title}\\n${item.url}")
+                            append("\n${index + 1}. ${item.title}\n${item.url}")
                         }
                     }
                 }
@@ -569,7 +569,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     conversationId = session,
                     text = finalReply,
                     fromUser = false,
-                    source = if (webResults.isNotEmpty()) "web+\${result.source}" else result.source
+                    source = if (webResults.isNotEmpty()) "web+${result.source}" else result.source
                 ))
                 // Keep a rolling local transcript backup in CASPER Workspace.
                 runCatching {
