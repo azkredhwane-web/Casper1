@@ -23,3 +23,6 @@ files/CASPER_Workspace/
 
 ## Build verification
 The Android debug build is run by GitHub Actions for the local-first-v1 branch. The workspace UI includes GGUF import via Android's document picker, local command/knowledge storage, immutable revision snapshots, and local conversation backup.
+
+
+Build check: Search screen brace structure corrected for the next CI run.
