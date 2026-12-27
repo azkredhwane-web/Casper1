@@ -67,7 +67,8 @@ def test_cloud_chat_forwards_local_conversation_history(monkeypatch):
         "history": [
             {"role": "user", "content": "أنا أحب الفلك."},
             {"role": "assistant", "content": "ما أكثر ما يثير فضولك؟"}
-        ]
+        ],
+        "imageData": "data:image/jpeg;base64,aGVsbG8="
     })
 
     assert response.status_code == 200
@@ -75,5 +76,60 @@ def test_cloud_chat_forwards_local_conversation_history(monkeypatch):
     assert sent["messages"][-3:] == [
         {"role": "user", "content": "أنا أحب الفلك."},
         {"role": "assistant", "content": "ما أكثر ما يثير فضولك؟"},
-        {"role": "user", "content": "ما رأيك؟"}
+        {"role": "user", "content": [
+            {"type": "text", "text": "ما رأيك؟"},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,aGVsbG8="}}
+        ]}
     ]
+
+def test_image_generation_uses_configured_openai_model(monkeypatch):
+    import backend.app.main as main
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "IMAGE_MODEL", "test-image-model")
+    sent = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"data": [{"b64_json": "aGVsbG8="}]}
+
+    class FakeClient:
+        def __init__(self, timeout):
+            assert timeout == 120
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            pass
+
+        async def post(self, url, headers, json):
+            sent["url"] = url
+            sent["payload"] = json
+            return FakeResponse()
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
+    response = TestClient(app).post("/v1/images/generate", json={"prompt": "سماء مرصعة بالنجوم"})
+
+    assert response.status_code == 200
+    assert response.json() == {"imageData": "aGVsbG8="}
+    assert sent["url"].endswith("/images/generations")
+    assert sent["payload"]["model"] == "test-image-model"
+
+def test_image_generation_requires_app_token_when_configured(monkeypatch):
+    import backend.app.main as main
+    monkeypatch.setattr(main, "APP_TOKEN", "test-secret")
+    response = TestClient(app).post("/v1/images/generate", json={"prompt": "رسم نجوم"})
+    assert response.status_code == 401
+
+def test_image_analysis_requires_configured_model(monkeypatch):
+    import backend.app.main as main
+    monkeypatch.setattr(main, "API_KEY", "")
+    response = TestClient(app).post("/v1/chat", json={
+        "message": "صف الصورة",
+        "conversationId": "test-session",
+        "imageData": "data:image/jpeg;base64,aGVsbG8="
+    })
+    assert response.status_code == 503

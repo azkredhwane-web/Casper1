@@ -10,7 +10,9 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import kotlinx.coroutines.flow.Flow
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "chat_messages")
 data class ChatMessageEntity(
@@ -19,6 +21,7 @@ data class ChatMessageEntity(
     val text: String,
     val fromUser: Boolean,
     val source: String = "",
+    val imagePath: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -42,6 +45,9 @@ interface CasperDao {
     @Query("DELETE FROM chat_messages WHERE conversationId = :conversationId")
     suspend fun clearConversation(conversationId: String)
 
+    @Query("SELECT imagePath FROM chat_messages WHERE conversationId = :conversationId AND imagePath IS NOT NULL")
+    suspend fun getConversationImages(conversationId: String): List<String>
+
     @Query("SELECT * FROM saved_memories ORDER BY createdAt, fact")
     suspend fun getMemories(): List<SavedMemoryEntity>
 
@@ -57,14 +63,22 @@ interface CasperDao {
 
 @Database(
     entities = [ChatMessageEntity::class, SavedMemoryEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class CasperDatabase : RoomDatabase() {
     abstract fun casperDao(): CasperDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chat_messages ADD COLUMN imagePath TEXT")
+            }
+        }
+
         fun create(context: Context): CasperDatabase =
-            Room.databaseBuilder(context, CasperDatabase::class.java, "casper.db").build()
+            Room.databaseBuilder(context, CasperDatabase::class.java, "casper.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

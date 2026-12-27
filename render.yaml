@@ -14,5 +14,7 @@ services:
         value: https://api.openai.com/v1
       - key: LLM_MODEL
         value: gpt-4o
+      - key: IMAGE_MODEL
+        value: gpt-image-1
       - key: APP_API_TOKEN
         sync: false

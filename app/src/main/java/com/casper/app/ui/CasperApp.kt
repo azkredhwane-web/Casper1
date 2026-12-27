@@ -4,14 +4,18 @@ import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -27,7 +31,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.casper.app.data.ChatMessage
+import java.io.File
 
 private val Navy = Color(0xFF101827)
 private val Panel = Color(0xFF1D2A3D)
@@ -39,19 +45,36 @@ fun CasperApp(vm: CasperViewModel) {
     var input by remember { mutableStateOf("") }
     var showDreams by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
+    var showGames by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text("CASPER", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { showDreams = !showDreams }) {
+                    TextButton(onClick = {
+                        showDreams = !showDreams
+                        showTools = false
+                        showGames = false
+                    }) {
                         Text(if (showDreams) "المحادثة" else "أحلامي", color = Cyan)
                     }
                     TextButton(onClick = {
-                        showDreams = false
                         showTools = !showTools
+                        showDreams = false
+                        showGames = false
                     }) {
                         Text(if (showTools) "المحادثة" else "أدوات", color = Cyan)
+                    }
+                    TextButton(onClick = {
+                        showGames = !showGames
+                        showDreams = false
+                        showTools = false
+                    }) {
+                        Text(if (showGames) "المحادثة" else "ألعاب", color = Cyan)
                     }
                     AssistChip(onClick = {}, label = { Text(state.mode) })
                 }
@@ -71,7 +94,26 @@ fun CasperApp(vm: CasperViewModel) {
             if (showDreams) {
                 CasperDreams(Modifier.weight(1f))
             } else if (showTools) {
-                CasperTools(input, onInputChange = { input = it }, Modifier.weight(1f))
+                CasperTools(
+                    query = input,
+                    busy = state.busy,
+                    onInputChange = { input = it },
+                    onAnalyzeImage = { uri, question ->
+                        showTools = false
+                        vm.analyzeImage(uri, question)
+                    },
+                    onAnalyzeBitmap = { bitmap, question ->
+                        showTools = false
+                        vm.analyzeImage(bitmap, question)
+                    },
+                    onGenerateImage = { prompt ->
+                        showTools = false
+                        vm.generateImage(prompt)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (showGames) {
+                CasperGames(Modifier.weight(1f))
             } else {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = false, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.messages, key = { it.id }) { msg -> MessageBubble(msg) }
@@ -101,9 +143,23 @@ fun CasperApp(vm: CasperViewModel) {
 }
 
 @Composable
-private fun CasperTools(query: String, onInputChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun CasperTools(
+    query: String,
+    busy: Boolean,
+    onInputChange: (String) -> Unit,
+    onAnalyzeImage: (Uri, String) -> Unit,
+    onAnalyzeBitmap: (Bitmap, String) -> Unit,
+    onGenerateImage: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     var status by remember { mutableStateOf("") }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onAnalyzeImage(uri, query)
+    }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) onAnalyzeBitmap(bitmap, query)
+    }
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val recognized = result.data
@@ -176,8 +232,172 @@ private fun CasperTools(query: String, onInputChange: (String) -> Unit, modifier
                 }
             }) { Text("مشاركة نص") }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                enabled = !busy,
+                onClick = {
+                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+            ) { Text("تحليل صورة") }
+            OutlinedButton(
+                enabled = !busy,
+                onClick = {
+                    try {
+                        cameraLauncher.launch(null)
+                    } catch (_: ActivityNotFoundException) {
+                        status = "لا يتوفر تطبيق كاميرا على هذا الجهاز."
+                    }
+                }
+            ) { Text("التقاط صورة") }
+            Button(
+                enabled = !busy && query.isNotBlank(),
+                onClick = { onGenerateImage(query) }
+            ) { Text("إنشاء صورة") }
+        }
+        Text("تحليل الصور يرسل الصورة إلى مزود الذكاء الاصطناعي. إنشاء الصور قد يستهلك رصيد API.", color = Color.LightGray, fontSize = 12.sp)
         if (status.isNotBlank()) Text(status, color = Cyan, fontSize = 13.sp)
     }
+}
+
+@Composable
+private fun CasperGames(modifier: Modifier = Modifier) {
+    var selectedGame by remember { mutableStateOf("xo") }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("ألعاب كاسبر", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = selectedGame == "xo",
+                onClick = { selectedGame = "xo" },
+                label = { Text("إكس-أو") }
+            )
+            FilterChip(
+                selected = selectedGame == "guess",
+                onClick = { selectedGame = "guess" },
+                label = { Text("خمن الرقم") }
+            )
+        }
+        if (selectedGame == "xo") TicTacToeGame(Modifier.fillMaxWidth())
+        else NumberGuessGame(Modifier.fillMaxWidth())
+        Text("الألعاب تعمل على الهاتف دون اتصال، ولا ترسل بيانات اللعب إلى الخادم.", color = Color.LightGray, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun TicTacToeGame(modifier: Modifier = Modifier) {
+    val board = remember { mutableStateListOf<Char?>(null, null, null, null, null, null, null, null, null) }
+    var status by remember { mutableStateOf("أنت X، وكاسبر O. ابدأ اللعب!") }
+    val winner = ticTacToeWinner(board)
+
+    fun reset() {
+        for (index in board.indices) board[index] = null
+        status = "أنت X، وكاسبر O. ابدأ اللعب!"
+    }
+
+    fun play(index: Int) {
+        if (board[index] != null || winner != null) return
+        board[index] = 'X'
+        when (ticTacToeWinner(board)) {
+            'X' -> status = "فزت هذه الجولة!"
+            'O' -> status = "فاز كاسبر هذه الجولة."
+            else -> {
+                val move = chooseComputerMove(board)
+                if (move != null) board[move] = 'O'
+                status = when (ticTacToeWinner(board)) {
+                    'X' -> "فزت هذه الجولة!"
+                    'O' -> "فاز كاسبر هذه الجولة."
+                    else -> if (board.all { it != null }) "تعادلنا!" else "دورك الآن."
+                }
+            }
+        }
+    }
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(status, color = Cyan, fontSize = 15.sp)
+        for (row in 0..2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (column in 0..2) {
+                    val index = row * 3 + column
+                    OutlinedButton(
+                        onClick = { play(index) },
+                        modifier = Modifier.weight(1f).aspectRatio(1f),
+                        enabled = board[index] == null && winner == null
+                    ) {
+                        Text(board[index]?.toString() ?: " ", fontSize = 28.sp, color = Color.White)
+                    }
+                }
+            }
+        }
+        TextButton(onClick = ::reset) { Text("جولة جديدة", color = Cyan) }
+    }
+}
+
+@Composable
+private fun NumberGuessGame(modifier: Modifier = Modifier) {
+    var target by remember { mutableStateOf((1..100).random()) }
+    var guess by remember { mutableStateOf("") }
+    var attempts by remember { mutableStateOf(0) }
+    var status by remember { mutableStateOf("فكّر في رقم من 1 إلى 100.") }
+    var finished by remember { mutableStateOf(false) }
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(status, color = Cyan, fontSize = 15.sp)
+        OutlinedTextField(
+            value = guess,
+            onValueChange = { guess = it.filter(Char::isDigit).take(3) },
+            label = { Text("تخمينك") },
+            singleLine = true
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = !finished, onClick = {
+                val number = guess.toIntOrNull()
+                if (number == null || number !in 1..100) {
+                    status = "أدخل رقماً من 1 إلى 100."
+                } else {
+                    attempts += 1
+                    status = when {
+                        number < target -> "أعلى قليلاً."
+                        number > target -> "أقل قليلاً."
+                        else -> {
+                            finished = true
+                            "أحسنت! خمنت الرقم بعد $attempts محاولات."
+                        }
+                    }
+                }
+            }) { Text("جرّب") }
+            OutlinedButton(onClick = {
+                target = (1..100).random()
+                guess = ""
+                attempts = 0
+                finished = false
+                status = "فكّر في رقم من 1 إلى 100."
+            }) { Text("لعبة جديدة") }
+        }
+    }
+}
+
+private fun ticTacToeWinner(board: List<Char?>): Char? {
+    val lines = listOf(
+        listOf(0, 1, 2), listOf(3, 4, 5), listOf(6, 7, 8),
+        listOf(0, 3, 6), listOf(1, 4, 7), listOf(2, 5, 8),
+        listOf(0, 4, 8), listOf(2, 4, 6)
+    )
+    return lines.firstNotNullOfOrNull { line ->
+        board[line[0]]?.takeIf { it == board[line[1]] && it == board[line[2]] }
+    }
+}
+
+private fun chooseComputerMove(board: List<Char?>): Int? {
+    fun winningMove(mark: Char): Int? = board.indices.firstOrNull { index ->
+        if (board[index] != null) false
+        else {
+            val candidate = board.toMutableList().also { it[index] = mark }
+            ticTacToeWinner(candidate) == mark
+        }
+    }
+    return winningMove('O') ?: winningMove('X')
+        ?: 4.takeIf { board[it] == null }
+        ?: listOf(0, 2, 6, 8).firstOrNull { board[it] == null }
+        ?: board.indices.firstOrNull { board[it] == null }
 }
 
 @Composable
@@ -241,6 +461,13 @@ private fun MessageBubble(msg: ChatMessage) {
         ) {
             if (!msg.fromUser) Text("كاسبر", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(msg.text, color = Color.White, fontSize = 14.sp)
+            msg.imagePath?.let { path ->
+                AsyncImage(
+                    model = File(path),
+                    contentDescription = "صورة مرفقة بالمحادثة",
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
+                )
+            }
             if (!msg.fromUser) Text(if (msg.source == "cloud") "عبر الإنترنت" else "وضع محلي", color = Color.LightGray, fontSize = 9.sp)
         }
     }

@@ -8,6 +8,7 @@ data class ChatRequest(
     val conversationId: String,
     val memory: List<String> = emptyList(),
     val history: List<ChatTurn> = emptyList(),
+    val imageData: String? = null,
     val personality: String = "كاسبر شخصية مستقلة وذكية وعفوية، لها رأيها الخاص."
 )
 @Serializable
@@ -19,4 +20,14 @@ data class ChatResponse(
     val conversationId: String,
     val mood: String = "فضولي"
 )
-data class ChatMessage(val id: Long, val text: String, val fromUser: Boolean, val source: String = "")
+@Serializable
+data class ImageGenerationRequest(val prompt: String)
+@Serializable
+data class ImageGenerationResponse(val imageData: String)
+data class ChatMessage(
+    val id: Long,
+    val text: String,
+    val fromUser: Boolean,
+    val source: String = "",
+    val imagePath: String? = null
+)

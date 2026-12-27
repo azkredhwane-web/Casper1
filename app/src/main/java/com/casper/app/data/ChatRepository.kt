@@ -16,13 +16,14 @@ class ChatRepository(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS).readTimeout(35, TimeUnit.SECONDS).build()
+        .connectTimeout(8, TimeUnit.SECONDS).readTimeout(50, TimeUnit.SECONDS).build()
 
     fun answer(
         message: String,
         conversationId: String,
         memory: List<String> = emptyList(),
-        history: List<ChatTurn> = emptyList()
+        history: List<ChatTurn> = emptyList(),
+        imageData: String? = null
     ): ChatResponse {
         return try {
             val payload = json.encodeToString(ChatRequest(
@@ -30,6 +31,7 @@ class ChatRepository(
                 conversationId = conversationId,
                 memory = memory,
                 history = history,
+                imageData = imageData,
                 personality = "أنت كاسبر: روبوت رفيق مستقل وذكي وعفوي، صوتك أنثوي عند النطق. ناقش باحترام، لا توافق آلياً، ميّز الحقيقة عن التخمين، ولا تدّع امتلاك مشاعر أو ذاكرة غير موجودة."
             ))
             val request = Request.Builder()
@@ -41,10 +43,38 @@ class ChatRepository(
                 .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) error("Server returned ${response.code}")
-                json.decodeFromString<ChatResponse>(response.body?.string() ?: error("Empty response"))
+                val result = json.decodeFromString<ChatResponse>(response.body?.string() ?: error("Empty response"))
+                if (result.source == "local" && imageData == null) {
+                    localBrain.answer(message, conversationId, memory, history)
+                } else {
+                    result
+                }
             }
-        } catch (_: Exception) {
-            localBrain.answer(message)
+        } catch (exception: Exception) {
+            if (imageData != null) throw exception
+            localBrain.answer(message, conversationId, memory, history)
+        }
+    }
+
+    fun generateImage(prompt: String): String {
+        val payload = json.encodeToString(ImageGenerationRequest(prompt))
+        val request = Request.Builder()
+            .url(baseUrl.trimEnd('/') + "/v1/images/generate")
+            .apply {
+                if (appToken.isNotBlank()) addHeader("X-Casper-Token", appToken)
+            }
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        val imageClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(35, TimeUnit.SECONDS)
+            .build()
+        return imageClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("Image generation server returned ${response.code}")
+            json.decodeFromString<ImageGenerationResponse>(
+                response.body?.string() ?: error("Empty image response")
+            ).imageData
         }
     }
 }

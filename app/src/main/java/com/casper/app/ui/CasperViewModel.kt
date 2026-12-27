@@ -1,6 +1,10 @@
 package com.casper.app.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,7 +20,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
+import kotlin.math.roundToInt
 
 private const val WELCOME_MESSAGE = "أهلاً! أنا كاسبر. ما الذي يشغل بالك اليوم؟"
 
@@ -54,7 +61,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             initialization.await()
             dao.observeMessages(session).collect { stored ->
                 val messages = stored.map {
-                    ChatMessage(it.id, it.text, it.fromUser, it.source)
+                    ChatMessage(it.id, it.text, it.fromUser, it.source, it.imagePath)
                 }.ifEmpty {
                     listOf(ChatMessage(-1, WELCOME_MESSAGE, false, "local"))
                 }
@@ -65,33 +72,50 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
 
     fun send(text: String) {
         val clean = text.trim()
+        submit(clean, null, null)
+    }
+
+    fun analyzeImage(uri: Uri, question: String) {
+        val prompt = question.trim().ifEmpty {
+            "حلل الصورة المرفقة، وصف ما يظهر فيها، وميّز بوضوح بين ما تراه وما تستنتجه."
+        }
+        submit(prompt, uri, null)
+    }
+
+    fun analyzeImage(bitmap: Bitmap, question: String) {
+        val prompt = question.trim().ifEmpty {
+            "حلل الصورة المرفقة، وصف ما يظهر فيها، وميّز بوضوح بين ما تراه وما تستنتجه."
+        }
+        submit(prompt, null, bitmap)
+    }
+
+    fun generateImage(prompt: String) {
+        val clean = prompt.trim()
         if (clean.isEmpty() || _state.value.busy) return
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 initialization.await()
-                learnFromInstruction(clean)
-                val history = dao.getRecentMessages(session, 20).asReversed().map {
-                    ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
-                }
-                dao.insertMessage(ChatMessageEntity(conversationId = session, text = clean, fromUser = true))
-                val result = repo.answer(clean, session, memory.toList(), history)
                 dao.insertMessage(ChatMessageEntity(
                     conversationId = session,
-                    text = result.reply,
-                    fromUser = false,
-                    source = result.source
+                    text = "إنشاء صورة: $clean",
+                    fromUser = true
                 ))
-                _state.value = _state.value.copy(
-                    busy = false, mood = result.mood,
-                    mode = if (result.source == "cloud") "متصل" else "محلي"
-                )
+                val imagePath = saveImage(Base64.decode(repo.generateImage(clean), Base64.DEFAULT), "png")
+                dao.insertMessage(ChatMessageEntity(
+                    conversationId = session,
+                    text = "أنشأت الصورة المطلوبة.",
+                    fromUser = false,
+                    source = "cloud",
+                    imagePath = imagePath
+                ))
+                _state.value = _state.value.copy(busy = false, mode = "متصل")
             } catch (exception: Exception) {
-                Log.e("CasperViewModel", "Failed to save or load local conversation data", exception)
+                Log.e("CasperViewModel", "Image generation failed", exception)
                 _state.value = _state.value.copy(
                     messages = _state.value.messages + ChatMessage(
                         System.currentTimeMillis(),
-                        "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين ثم حاول مجدداً.",
+                        "تعذّر إنشاء الصورة. تحقق من إعدادات نموذج الصور ورصيد API.",
                         false,
                         "local"
                     ),
@@ -101,9 +125,98 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?) {
+        if (text.isBlank() || _state.value.busy) return
+        _state.value = _state.value.copy(busy = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                initialization.await()
+                learnFromInstruction(text)
+                val image = imageUri?.let(::prepareImage) ?: capturedBitmap?.let(::prepareBitmap)
+                val history = dao.getRecentMessages(session, 20).asReversed().map {
+                    ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
+                }
+                dao.insertMessage(ChatMessageEntity(
+                    conversationId = session,
+                    text = text,
+                    fromUser = true,
+                    imagePath = image?.second
+                ))
+                val result = repo.answer(text, session, memory.toList(), history, image?.first)
+                dao.insertMessage(ChatMessageEntity(
+                    conversationId = session,
+                    text = result.reply,
+                    fromUser = false,
+                    source = result.source
+                ))
+                _state.value = _state.value.copy(
+                    busy = false,
+                    mood = result.mood,
+                    mode = if (result.source == "cloud") "متصل" else "محلي"
+                )
+            } catch (exception: Exception) {
+                Log.e("CasperViewModel", "Image analysis failed", exception)
+                _state.value = _state.value.copy(
+                    messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(),
+                        if (imageUri != null || capturedBitmap != null) "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات نموذج الصور."
+                        else "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين.",
+                        false,
+                        "local"
+                    ),
+                    busy = false
+                )
+            }
+        }
+    }
+
+    private fun prepareImage(uri: Uri): Pair<String, String> {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        getApplication<Application>().contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        } ?: error("Unable to read selected image")
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Selected file is not an image" }
+
+        var sampleSize = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 2048) sampleSize *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bitmap = getApplication<Application>().contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: error("Unable to decode selected image")
+        return prepareBitmap(bitmap)
+    }
+
+    private fun prepareBitmap(bitmap: Bitmap): Pair<String, String> {
+        val scale = minOf(1.0, 1024.0 / maxOf(bitmap.width, bitmap.height))
+        val normalized = if (scale < 1.0) {
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).roundToInt().coerceAtLeast(1),
+                (bitmap.height * scale).roundToInt().coerceAtLeast(1),
+                true
+            )
+        } else bitmap
+        val output = ByteArrayOutputStream()
+        check(normalized.compress(Bitmap.CompressFormat.JPEG, 85, output)) { "Unable to compress selected image" }
+        if (normalized !== bitmap) normalized.recycle()
+        val bytes = output.toByteArray()
+        return "data:image/jpeg;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}" to saveImage(bytes, "jpg")
+    }
+
+    private fun saveImage(bytes: ByteArray, extension: String): String {
+        val directory = File(getApplication<Application>().filesDir, "casper_media")
+        check(directory.exists() || directory.mkdirs()) { "Unable to create local image storage" }
+        val file = File(directory, "${UUID.randomUUID()}.$extension")
+        file.writeBytes(bytes)
+        return file.absolutePath
+    }
+
     fun clear() {
         viewModelScope.launch(Dispatchers.IO) {
             initialization.await()
+            dao.getConversationImages(session).forEach { path ->
+                if (!File(path).delete()) Log.w("CasperViewModel", "Unable to delete local image file")
+            }
             dao.clearConversation(session)
         }
     }
@@ -137,4 +250,5 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         super.onCleared()
         database.close()
     }
+
 }
