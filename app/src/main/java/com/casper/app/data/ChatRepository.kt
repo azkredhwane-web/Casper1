@@ -19,6 +19,11 @@ class ChatRepository(
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS).readTimeout(50, TimeUnit.SECONDS).build()
 
+    /**
+     * Chat is deliberately local-first: no conversation, history, memory or image
+     * is sent to the remote server. Network access remains available only for
+     * explicitly separate features such as image generation and translation.
+     */
     fun answer(
         message: String,
         conversationId: String,
@@ -28,37 +33,15 @@ class ChatRepository(
         taskMode: String = "chat",
         personality: String = "أنت كاسبر: روبوت رفيق مستقل وذكي وعفوي."
     ): ChatResponse {
-        return try {
-            val payload = json.encodeToString(ChatRequest(
-                message = message,
-                conversationId = conversationId,
-                memory = memory,
-                history = history,
-                imageData = imageData,
-                taskMode = taskMode,
-                personality = personality
-            ))
-            val request = Request.Builder()
-                .url(baseUrl.trimEnd('/') + "/v1/chat")
-                .apply {
-                    if (appToken.isNotBlank()) addHeader("X-Casper-Token", appToken)
-                    addHeader("X-Casper-Device-ID", deviceId)
-                }
-                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) error("Server returned ${response.code}")
-                val result = json.decodeFromString<ChatResponse>(response.body?.string() ?: error("Empty response"))
-                if (result.source == "local" && imageData == null) {
-                    localBrain.answer(message, conversationId, memory, history)
-                } else {
-                    result
-                }
-            }
-        } catch (exception: Exception) {
-            if (imageData != null) throw exception
-            localBrain.answer(message, conversationId, memory, history)
+        if (imageData != null) {
+            return ChatResponse(
+                "استلمت صورة، لكن تحليل الصور محلياً لم يُفعّل بعد. لم أرسل الصورة إلى أي خادم.",
+                "local",
+                conversationId,
+                "مفكر"
+            )
         }
+        return localBrain.answer(message, conversationId, memory, history)
     }
 
     fun generateImage(prompt: String): String {
