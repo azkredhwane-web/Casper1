@@ -39,7 +39,6 @@ class CasperSearchActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { MaterialTheme { CasperSearchScreen(onBack = ::finish) } }
     }
-    }
 }
 
 @Composable
