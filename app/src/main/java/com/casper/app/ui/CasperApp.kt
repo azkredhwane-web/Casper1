@@ -70,6 +70,9 @@ fun CasperApp(vm: CasperViewModel) {
     var showTools by remember { mutableStateOf(false) }
     var showGames by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
+    var pendingHomeUpdate by remember { mutableStateOf<Uri?>(null) }
+    var homeUpdateStatus by remember { mutableStateOf("") }
+    var showHomeUpdateDialog by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Row(
@@ -78,6 +81,14 @@ fun CasperApp(vm: CasperViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("CASPER", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                TextButton(onClick = {
+                    homeUpdateStatus = "يجري فحص الإصدار وتنزيله عند توفره..."
+                    vm.checkForUpdate { message, uri ->
+                        homeUpdateStatus = message
+                        pendingHomeUpdate = uri
+                        showHomeUpdateDialog = true
+                    }
+                }) { Text("تحديث", color = Cyan) }
                 TextButton(onClick = { context.startActivity(Intent(context, CasperSearchActivity::class.java)) }) {
                     Text("بحث", color = Cyan)
                 }
@@ -229,6 +240,29 @@ fun CasperApp(vm: CasperViewModel) {
                 Text("مالك التطبيق: رضوان علي زروقي", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
             }
         }
+    }
+    if (showHomeUpdateDialog) {
+        AlertDialog(
+            onDismissRequest = { showHomeUpdateDialog = false },
+            title = { Text("تحديث CASPER") },
+            text = { Text(homeUpdateStatus) },
+            confirmButton = {
+                if (pendingHomeUpdate != null) {
+                    TextButton(onClick = {
+                        val uri = pendingHomeUpdate
+                        showHomeUpdateDialog = false
+                        if (uri != null) vm.installUpdate(uri)
+                    }) { Text("تثبيت الآن") }
+                } else {
+                    TextButton(onClick = { showHomeUpdateDialog = false }) { Text("حسناً") }
+                }
+            },
+            dismissButton = {
+                if (pendingHomeUpdate != null) {
+                    TextButton(onClick = { showHomeUpdateDialog = false }) { Text("لاحقاً") }
+                }
+            }
+        )
     }
 }
 
