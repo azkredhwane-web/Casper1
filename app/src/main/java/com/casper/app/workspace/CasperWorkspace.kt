@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -57,6 +58,43 @@ class CasperWorkspace(context: Context) {
         check(temp.renameTo(target)) { "تعذر حفظ الملف." }
         record(area, target, "stored")
         return target
+    }
+
+    /** Stream an imported GGUF model into private storage without loading it all into RAM. */
+    @Synchronized
+    fun importModel(displayName: String, input: InputStream): File {
+        val name = sanitize(displayName.substringBeforeLast('.')) + ".gguf"
+        require(name != ".gguf") { "اسم النموذج غير صالح." }
+        val target = File(directory(WorkspaceArea.MODELS), name)
+        val temporary = File(target.parentFile, name + ".part")
+        input.use { source ->
+            temporary.outputStream().buffered().use { output -> source.copyTo(output, 1024 * 1024) }
+        }
+        val valid = try {
+            temporary.inputStream().use { stream ->
+                val magic = ByteArray(4)
+                stream.read(magic) == 4 && magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))
+            }
+        } catch (_: Exception) { false }
+        if (!valid) {
+            temporary.delete()
+            throw IllegalArgumentException("الملف ليس نموذج GGUF صالحاً.")
+        }
+        check(temporary.renameTo(target)) { "تعذر تثبيت ملف النموذج." }
+        record(WorkspaceArea.MODELS, target, "imported")
+        return target
+    }
+
+    @Synchronized
+    fun saveCommand(name: String, text: String): File {
+        require(text.isNotBlank()) { "الأمر فارغ." }
+        return store(WorkspaceArea.COMMANDS, sanitize(name).ifBlank { "command" } + ".txt", text.toByteArray(Charsets.UTF_8))
+    }
+
+    @Synchronized
+    fun saveKnowledge(name: String, text: String): File {
+        require(text.isNotBlank()) { "المحتوى فارغ." }
+        return store(WorkspaceArea.KNOWLEDGE, sanitize(name).ifBlank { "note" } + ".txt", text.toByteArray(Charsets.UTF_8))
     }
 
     /**
