@@ -4,6 +4,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -94,7 +95,7 @@ class ChatRepository(
         require(cleanBase.startsWith("https://", ignoreCase = true)) {
             "الخدمة الخارجية غير مهيأة. أضف عنوان خادم HTTPS من إعدادات الاتصال عند الحاجة؛ المحادثة المحلية لا تحتاج إليه."
         }
-        val parsed = okhttp3.HttpUrl.Companion.toHttpUrlOrNull(cleanBase)
+        val parsed = cleanBase.toHttpUrlOrNull()
             ?: error("عنوان الخادم غير صالح.")
         require(parsed.isHttps) { "يُسمح باتصالات HTTPS فقط." }
         return parsed.newBuilder().addPathSegments(path.trimStart('/')).build().toString()
