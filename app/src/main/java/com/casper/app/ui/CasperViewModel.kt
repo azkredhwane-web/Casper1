@@ -72,12 +72,14 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val memory = mutableListOf<String>()
     private var speechReady = false
     private var textToSpeech: TextToSpeech? = null
-    private var repo = createRepository()
     private val selfUpdater = SelfUpdateRepository(app)
     private val workspace = CasperWorkspace(app)
     private val localModelManager = LocalModelManager(app)
     private val webSearch = CasperSearchRepository(app)
     private val localInferenceEngine = LocalInferenceEngine()
+    // Initialize the repository only after its local engine and model manager exist.
+    // Previously repo was created first, permanently capturing a null inference engine.
+    private var repo = createRepository()
     val serverUrl: String
         get() = connectionPrefs.getString("server_url", BuildConfig.DEFAULT_API_BASE).orEmpty()
     val appToken: String
