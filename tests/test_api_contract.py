@@ -202,3 +202,15 @@ def test_translation_endpoint(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json() == {"text": "مرحبا بك"}
+
+def test_task_mode_is_validated(monkeypatch):
+    response = TestClient(app).post(
+        "/v1/chat",
+        json={
+            "message": "حلل هذه المشكلة",
+            "conversationId": "test-session",
+            "taskMode": "analyze"
+        },
+        headers=DEVICE_HEADERS
+    )
+    assert response.status_code in (200, 503)

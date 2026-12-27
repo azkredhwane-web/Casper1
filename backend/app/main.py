@@ -46,6 +46,7 @@ class ChatRequest(BaseModel):
     history: List[ChatTurn] = Field(default_factory=list, max_length=20)
     imageData: str | None = Field(default=None, max_length=5_000_000)
     personality: str = "أنت كاسبر: شخصية مستقلة وذكية وعفوية."
+    taskMode: Literal["chat", "analyze", "fix", "deep_search"] = "chat"
 
 class ChatResponse(BaseModel):
     reply: str
@@ -89,6 +90,12 @@ async def chat(
         "لا تعدل ملفات الجهاز ولا تشغل أدوات خارجية ولا تدعي استمرارية تعلم حقيقية "
         "دون آلية حفظ وموارد يمكن للمستخدم مراجعتها ومسحها."
     )
+    task_instructions = {
+        "analyze": "وضع التحليل: حلّل المستند أو المشكلة بدقة، وافصل الحقائق والافتراضات، ثم قدم خلاصة ونقاطاً قابلة للفحص.",
+        "fix": "وضع تصحيح الأخطاء: افحص السجلات أو الشيفرة المقدمة، وحدد السبب الجذري، واقترح إصلاحاً واحداً آمناً مرتّباً بخطوات تحقق.",
+        "deep_search": "وضع البحث المعمق: قارن الأدلة والسيناريوهات، واشرح مصادر عدم اليقين، ولا تدّع وصولاً إلى الويب إذا لم يُرفق دليل.",
+    }
+    system += "\n" + task_instructions.get(req.taskMode, "وضع المحادثة: اجعل الرد موجزاً ومفيداً.")
     messages = [{"role": "system", "content": system}]
     if req.memory:
         messages.append({"role": "system", "content": "ذكريات صرح المستخدم بحفظها: " + " | ".join(req.memory)})

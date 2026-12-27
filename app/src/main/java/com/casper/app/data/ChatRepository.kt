@@ -25,6 +25,7 @@ class ChatRepository(
         memory: List<String> = emptyList(),
         history: List<ChatTurn> = emptyList(),
         imageData: String? = null,
+        taskMode: String = "chat",
         personality: String = "أنت كاسبر: روبوت رفيق مستقل وذكي وعفوي."
     ): ChatResponse {
         return try {
@@ -34,6 +35,7 @@ class ChatRepository(
                 memory = memory,
                 history = history,
                 imageData = imageData,
+                taskMode = taskMode,
                 personality = personality
             ))
             val request = Request.Builder()

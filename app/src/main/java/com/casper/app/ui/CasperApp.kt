@@ -144,6 +144,7 @@ fun CasperApp(vm: CasperViewModel) {
                         vm.generateImage(prompt)
                     },
                     onTranslate = { text -> vm.translateText(text) {} },
+                    onSendMode = vm::sendInMode,
                     onSaveConnection = vm::saveConnectionSettings,
                     onPersonalityChange = vm::setPersonality,
                     onSetAvatar = vm::setAvatar,
@@ -227,6 +228,7 @@ private fun CasperTools(
     onAnalyzeBitmap: (Bitmap, String) -> Unit,
     onGenerateImage: (String) -> Unit,
     onTranslate: (String) -> Unit,
+    onSendMode: (String, String) -> Unit,
     onSaveConnection: (String, String) -> Boolean,
     onPersonalityChange: (String) -> Unit,
     onSetAvatar: (Uri) -> Boolean,
@@ -342,6 +344,21 @@ private fun CasperTools(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("أدوات كاسبر", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("أوامر مستقلة", color = Color.White, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(
+                enabled = !busy && query.isNotBlank(),
+                onClick = { onSendMode(query, "analyze") }
+            ) { Text("تحليل ذكي") }
+            OutlinedButton(
+                enabled = !busy && query.isNotBlank(),
+                onClick = { onSendMode(query, "fix") }
+            ) { Text("تصحيح أخطاء") }
+            OutlinedButton(
+                enabled = !busy && query.isNotBlank(),
+                onClick = { onSendMode(query, "deep_search") }
+            ) { Text("بحث معمق") }
+        }
         Text("شخصية كاسبر", color = Color.White, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("فضولي", "هادئ", "مغامر").forEach { profile ->

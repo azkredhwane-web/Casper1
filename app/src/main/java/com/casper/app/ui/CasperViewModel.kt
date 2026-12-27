@@ -172,21 +172,26 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        submit(clean, null, null)
+        submit(clean, null, null, "chat")
+    }
+
+    fun sendInMode(text: String, mode: String) {
+        val clean = text.trim()
+        submit(clean, null, null, mode)
     }
 
     fun analyzeImage(uri: Uri, question: String) {
         val prompt = question.trim().ifEmpty {
             "حلل الصورة المرفقة، وصف ما يظهر فيها، وميّز بوضوح بين ما تراه وما تستنتجه."
         }
-        submit(prompt, uri, null)
+        submit(prompt, uri, null, "analyze")
     }
 
     fun analyzeImage(bitmap: Bitmap, question: String) {
         val prompt = question.trim().ifEmpty {
             "حلل الصورة المرفقة، وصف ما يظهر فيها، وميّز بوضوح بين ما تراه وما تستنتجه."
         }
-        submit(prompt, null, bitmap)
+        submit(prompt, null, bitmap, "analyze")
     }
 
     fun generateImage(prompt: String) {
@@ -425,7 +430,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         deviceId = deviceBindingId
     )
 
-    private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?) {
+    private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String) {
         if (text.isBlank() || _state.value.busy) return
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch(Dispatchers.IO) {
@@ -448,6 +453,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     memory.toList(),
                     history,
                     image?.first,
+                    taskMode,
                     personalityPrompt(initialPersonality)
                 )
                 dao.insertMessage(ChatMessageEntity(

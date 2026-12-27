@@ -9,6 +9,7 @@ data class ChatRequest(
     val memory: List<String> = emptyList(),
     val history: List<ChatTurn> = emptyList(),
     val imageData: String? = null,
+    val taskMode: String = "chat",
     val personality: String = "كاسبر شخصية مستقلة وذكية وعفوية، لها رأيها الخاص."
 )
 @Serializable

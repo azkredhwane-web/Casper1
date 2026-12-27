@@ -53,4 +53,4 @@ jobs:
           gh release create "casper-build-${GITHUB_RUN_NUMBER}" app/build/outputs/apk/debug/app-debug.apk \
             --title "Casper build ${GITHUB_RUN_NUMBER}" \
             --notes "Debug APK generated automatically by GitHub Actions." \
-            --prerelease --repo "${GITHUB_REPOSITORY}" --clobber
+            --prerelease --repo "${GITHUB_REPOSITORY}"
