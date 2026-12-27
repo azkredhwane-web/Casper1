@@ -564,10 +564,8 @@ private fun CasperTools(
                 ) { Text("ترجمة النص") }
                 OutlinedButton(onClick = {
                     context.startActivity(
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://www.google.com/search?q=${Uri.encode(screenText.take(180).trim())}")
-                        )
+                        Intent(context, CasperSearchActivity::class.java)
+                            .putExtra(CasperSearchActivity.EXTRA_QUERY, screenText.take(180).trim())
                     )
                 }) { Text("بحث عن النص") }
             }
@@ -579,11 +577,10 @@ private fun CasperTools(
                     status = "اكتب عبارة البحث في خانة المحادثة أولاً."
                 } else {
                     try {
-                        val target = if (query.trim().startsWith("http://") ||
-                            query.trim().startsWith("https://")
-                        ) query.trim()
-                        else "https://www.google.com/search?q=${Uri.encode(query.trim())}"
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                        context.startActivity(
+                            Intent(context, CasperSearchActivity::class.java)
+                                .putExtra(CasperSearchActivity.EXTRA_QUERY, query.trim())
+                        )
                     } catch (_: ActivityNotFoundException) {
                         status = "تعذّر فتح متصفح للبحث."
                     }
