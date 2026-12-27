@@ -63,22 +63,25 @@ class CasperDeviceAccessActivity : ComponentActivity() {
                         )
                         AccessCard("الكاميرا", granted["الكاميرا"] == true,
                             "التقاط الصور وتحليلها.") {
-                            request(Manifest.permission.CAMERA)
+                            if (granted["الكاميرا"] == true) openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) else request(Manifest.permission.CAMERA)
                         }
                         AccessCard("الميكروفون", granted["الميكروفون"] == true,
                             "إدخال الأوامر بالصوت.") {
-                            request(Manifest.permission.RECORD_AUDIO)
+                            if (granted["الميكروفون"] == true) openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) else request(Manifest.permission.RECORD_AUDIO)
                         }
                         AccessCard("الموقع", granted["الموقع"] == true,
                             "يُستخدم فقط عند طلب خدمة تعتمد على موقعك.") {
-                            request(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+                            if (granted["الموقع"] == true) openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) else request(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
                         }
                         AccessCard("الإشعارات", granted["الإشعارات"] == true,
                             "التنبيهات والتذكيرات. Android 13 وما بعده يتطلب الموافقة.") {
-                            if (Build.VERSION.SDK_INT >= 33) request(Manifest.permission.POST_NOTIFICATIONS)
+                            if (granted["الإشعارات"] == true) openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) else if (Build.VERSION.SDK_INT >= 33) request(Manifest.permission.POST_NOTIFICATIONS)
                         }
                         AccessCard("الصور والفيديو والصوت", listOf("الصور", "الفيديو", "الصوت").all { granted[it] == true },
                             "اختيار الوسائط التي تسمح بمشاركتها مع كاسبر.") {
+                            if (listOf("الصور", "الفيديو", "الصوت").all { granted[it] == true }) {
+                                openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            } else {
                             val permissions = mutableListOf<String>()
                             if (Build.VERSION.SDK_INT >= 33) {
                                 permissions += Manifest.permission.READ_MEDIA_IMAGES
@@ -87,6 +90,7 @@ class CasperDeviceAccessActivity : ComponentActivity() {
                                 if (Build.VERSION.SDK_INT >= 34) permissions += Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
                             }
                             if (permissions.isNotEmpty()) permissionLauncher.launch(permissions.toTypedArray())
+                            }
                         }
                         Divider(color = Color(0xFF34445C))
                         Text("إعدادات النظام", color = Color(0xFF53D7F5), fontSize = 18.sp)
