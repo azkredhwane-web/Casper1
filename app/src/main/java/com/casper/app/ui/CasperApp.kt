@@ -155,6 +155,8 @@ fun CasperApp(vm: CasperViewModel) {
                     onClearAvatar = vm::clearAvatar,
                     availableVoices = vm.availableVoices(),
                     onSetVoice = vm::setVoice,
+                    voiceProfile = state.voiceProfile,
+                    onSetVoiceProfile = vm::setVoiceProfile,
                     hasAppPin = vm.hasAppPin,
                     onSetAppPin = vm::setAppPin,
                     onClearAppPin = vm::clearAppPin,
@@ -239,6 +241,8 @@ private fun CasperTools(
     onClearAvatar: () -> Unit,
     availableVoices: List<Pair<String, String>>,
     onSetVoice: (String) -> Unit,
+    voiceProfile: String,
+    onSetVoiceProfile: (String) -> Unit,
     onCheckUpdate: ((String, Uri?) -> Unit) -> Unit,
     onInstallUpdate: (Uri) -> Unit,
     modifier: Modifier = Modifier
@@ -455,6 +459,16 @@ private fun CasperTools(
                         status = "تم اختيار الصوت: $label"
                     }) { Text(label) }
                 }
+            }
+        }
+        Text("نمط الصوت الموحد", color = Color.White, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("أنثى", "ذكر", "ثنائي").forEach { profile ->
+                FilterChip(
+                    selected = voiceProfile == profile,
+                    onClick = { onSetVoiceProfile(profile) },
+                    label = { Text(profile) }
+                )
             }
         }
         Text("التفاعل العائم والشاشة", color = Color.White, fontWeight = FontWeight.Bold)

@@ -47,6 +47,7 @@ data class CasperState(
     val speaking: Boolean = false,
     val avatarPath: String? = null,
     val voiceName: String = "افتراضي",
+    val voiceProfile: String = "ثنائي",
     val screenText: String = "",
     val miniApps: List<MiniAppEntity> = emptyList()
 )
@@ -56,6 +57,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val connectionPrefs = app.getSharedPreferences("casper_connection", android.content.Context.MODE_PRIVATE)
     private val personalityPrefs = app.getSharedPreferences("casper_personality", android.content.Context.MODE_PRIVATE)
     private val securityPrefs = app.getSharedPreferences("casper_security", android.content.Context.MODE_PRIVATE)
+    private val voicePrefs = app.getSharedPreferences("casper_voice", android.content.Context.MODE_PRIVATE)
     private val database = CasperDatabase.create(app)
     private val dao = database.casperDao()
     val deviceBindingId = DeviceIdentity.hashedAndroidId(app)
@@ -72,13 +74,16 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("conversation_id", it).apply()
     }
     private var initialPersonality = personalityPrefs.getString("profile", "فضولي") ?: "فضولي"
+    private var dualVoiceTurn = false
+    private var voiceProfile = voicePrefs.getString("profile", "ثنائي") ?: "ثنائي"
     private val initialAvatar = prefs.getString("avatar_path", null)
     private var currentAvatarPath = initialAvatar
     private var selectedVoiceId: String? = null
     private val _state = MutableStateFlow(
         CasperState(
             personality = initialPersonality,
-            avatarPath = initialAvatar
+            avatarPath = initialAvatar,
+            voiceProfile = voiceProfile
         )
     )
     val state: StateFlow<CasperState> = _state
@@ -125,6 +130,34 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
 
     fun send(text: String) {
         val clean = text.trim()
+        val hasFemale = clean.contains("أنثى") || clean.contains("أنثوية") || clean.contains("امرأة")
+        val hasMale = clean.contains("ذكر") || clean.contains("رجولة") || clean.contains("رجل")
+        if (hasFemale || hasMale || clean.contains("ثنائي")) {
+            val profile = if (clean.contains("ثنائي") || (hasFemale && hasMale)) {
+                "ثنائي"
+            } else if (hasFemale) {
+                "أنثى"
+            } else {
+                "ذكر"
+            }
+            setVoiceProfile(profile)
+            val confirmation = if (profile == "ثنائي") {
+                "فعّلت وضع الصوت الثنائي: أنثى وذكر بالتناوب."
+            } else {
+                "فعّلت صوت $profile دون تغيير أوامر الشخصية أو الأسلوب."
+            }
+            _state.value = _state.value.copy(
+                messages = _state.value.messages + ChatMessage(
+                    System.currentTimeMillis(),
+                    confirmation,
+                    false,
+                    "local"
+                )
+            )
+            if (clean.matches(Regex("^(أريد |اجعل |استعمل |اختر )?(صوت)?.*(أنثى|ذكر|ثنائي).*$"))) {
+                return
+            }
+        }
         if (clean.startsWith("أنشئ تطبيق")) {
             val name = clean
                 .removePrefix("أنشئ تطبيق فرعي")
@@ -270,7 +303,25 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         if (!speechReady) return false
         engine.stop()
         _state.value = _state.value.copy(expression = "speaking")
+        val selectedProfile = if (voiceProfile == "ثنائي") {
+            dualVoiceTurn = !dualVoiceTurn
+            if (dualVoiceTurn) "أنثى" else "ذكر"
+        } else voiceProfile
+        engine.setPitch(
+            when (selectedProfile) {
+                "أنثى" -> 1.12f
+                "ذكر" -> 0.78f
+                else -> 1.0f
+            }
+        )
         return engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString()) != TextToSpeech.ERROR
+    }
+
+    fun setVoiceProfile(profile: String) {
+        if (profile !in setOf("أنثى", "ذكر", "ثنائي")) return
+        voiceProfile = profile
+        voicePrefs.edit().putString("profile", profile).apply()
+        _state.value = _state.value.copy(voiceProfile = profile)
     }
 
     fun setPersonality(profile: String) {
