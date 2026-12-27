@@ -19,3 +19,7 @@ files/CASPER_Workspace/
 - سجل فهرسة workspace_index.json.
 - الملفات خاصة بالتطبيق ولا تظهر تلقائياً في تطبيقات إدارة الملفات.
 - حذف التطبيق من Android قد يحذف هذه الملفات؛ يجب تنفيذ تصدير/نسخ احتياطي قبل إلغاء التثبيت.
+
+
+## Build verification
+The Android debug build is run by GitHub Actions for the local-first-v1 branch. The workspace UI includes GGUF import via Android's document picker, local command/knowledge storage, immutable revision snapshots, and local conversation backup.
