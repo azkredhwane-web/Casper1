@@ -1,5 +1,5 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:id="@+id/casper_widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="horizontal" android:gravity="center_vertical"
     android:padding="12dp" android:background="#1D2A3D">
     <ImageView android:layout_width="48dp" android:layout_height="48dp"
