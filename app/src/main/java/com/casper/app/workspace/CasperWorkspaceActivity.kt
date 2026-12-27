@@ -28,7 +28,7 @@ private val WorkspaceAccent = Color(0xFF53D7F5)
 class CasperWorkspaceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { WorkspaceScreen(onBack = ::finish) } }
+        setContent { MaterialTheme { Surface(color = WorkspaceBg) { WorkspaceScreen(onBack = ::finish) } } }
     }
 }
 
