@@ -17,6 +17,7 @@
     <application android:name=".CasperApplication" android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:label="كاسبر" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:usesCleartextTraffic="true">
         <meta-data android:name="com.casper.owner" android:value="رضوان علي زروقي"/>
+        <activity android:name=".CasperDeviceAccessActivity" android:exported="false" android:label="بيئة CASPER" />
         <activity android:name=".workspace.CasperWorkspaceActivity" android:exported="false" android:label="CASPER Workspace" />
         <activity android:name=".monitor.CasperMonitorActivity" android:exported="false" android:label="CASPER Monitor" />
         <activity android:name=".search.CasperSearchActivity" android:exported="false" android:label="CASPER Search" />
