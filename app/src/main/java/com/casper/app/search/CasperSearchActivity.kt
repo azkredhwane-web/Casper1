@@ -76,7 +76,7 @@ private fun CasperSearchScreen(onBack: () -> Unit) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "رجوع", tint = SearchCyan) }
             Column(Modifier.weight(1f)) {
                 Text("CASPER SEARCH", color = Color.White, fontWeight = FontWeight.Black, fontSize = 20.sp)
-                Text("محرك بحث مدمج · سجل محفوظ على الهاتف", color = Color.LightGray, fontSize = 11.sp)
+                Text("بحث Google داخل كاسبر · سجل محفوظ على الهاتف", color = Color.LightGray, fontSize = 11.sp)
             }
         }
         Row(
