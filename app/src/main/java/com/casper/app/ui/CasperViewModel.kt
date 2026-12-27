@@ -617,17 +617,31 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     mode = if (result.source == "cloud") "متصل" else "محلي"
                 )
             } catch (exception: Exception) {
-                Log.e("CasperViewModel", "Image analysis failed", exception)
-                _state.value = _state.value.copy(
-                    messages = _state.value.messages + ChatMessage(
-                        System.currentTimeMillis(),
-                        if (imageUri != null || capturedBitmap != null) "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات نموذج الصور."
-                        else "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين.",
-                        false,
-                        "local"
-                    ),
-                    busy = false
-                )
+                Log.e("CasperViewModel", "Chat submission failed", exception)
+                val errorReply = if (imageUri != null || capturedBitmap != null) {
+                    "تعذّر تحليل الصورة. يمكنك إرسال رسالة نصية، أو مراجعة سجل الأخطاء من أدوات كاسبر."
+                } else {
+                    "تعذّر إكمال الرد بسبب خطأ داخلي: ${exception.localizedMessage ?: exception.javaClass.simpleName}. لم تُحذف رسالتك؛ افتح سجل الأخطاء من أدوات كاسبر."
+                }
+                // Persist the failure reply: the Room message observer replaces transient UI state.
+                runCatching {
+                    dao.insertMessage(
+                        ChatMessageEntity(
+                            conversationId = session,
+                            text = errorReply,
+                            fromUser = false,
+                            source = "error"
+                        )
+                    )
+                }.onFailure { dbError ->
+                    Log.e("CasperViewModel", "Could not persist chat error", dbError)
+                    _state.value = _state.value.copy(
+                        messages = _state.value.messages + ChatMessage(
+                            System.currentTimeMillis(), errorReply, false, "error"
+                        )
+                    )
+                }
+                _state.value = _state.value.copy(busy = false)
             }
         }
     }
