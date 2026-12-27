@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,7 +29,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.launch
 
 private val SearchNavy = Color(0xFF101827)
@@ -40,12 +41,14 @@ class CasperSearchActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { MaterialTheme { CasperSearchScreen(onBack = ::finish) } }
     }
+    }
 }
 
 @Composable
 private fun CasperSearchScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { CasperSearchRepository(context) }
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<CasperSearchResult>()) }
     var selectedUrl by remember { mutableStateOf<String?>(null) }
@@ -59,7 +62,7 @@ private fun CasperSearchScreen(onBack: () -> Unit) {
         busy = true
         error = ""
         selectedUrl = null
-        (context as? ComponentActivity)?.lifecycleScope?.launch {
+        scope.launch {
             try {
                 results = repository.search(query)
                 history = repository.savedSearches()
@@ -70,6 +73,7 @@ private fun CasperSearchScreen(onBack: () -> Unit) {
         }
     }
 
+    Surface(Modifier.fillMaxSize(), color = SearchNavy) {
     Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "رجوع", tint = SearchCyan) }
