@@ -15,7 +15,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <application android:name=".CasperApplication" android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:label="كاسبر" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:usesCleartextTraffic="true">
+        android:label="كاسبر" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:usesCleartextTraffic="false">
         <meta-data android:name="com.casper.owner" android:value="رضوان علي زروقي"/>
         <activity android:name=".CasperDeviceAccessActivity" android:exported="false" android:label="بيئة CASPER" />
         <activity android:name=".workspace.CasperWorkspaceActivity" android:exported="false" android:label="CASPER Workspace" />
