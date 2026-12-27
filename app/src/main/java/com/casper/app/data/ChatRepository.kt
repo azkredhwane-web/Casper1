@@ -89,10 +89,21 @@ class ChatRepository(
         )
     }
 
+    private fun remoteEndpoint(path: String): String {
+        val cleanBase = baseUrl.trim()
+        require(cleanBase.startsWith("https://", ignoreCase = true)) {
+            "الخدمة الخارجية غير مهيأة. أضف عنوان خادم HTTPS من إعدادات الاتصال عند الحاجة؛ المحادثة المحلية لا تحتاج إليه."
+        }
+        val parsed = okhttp3.HttpUrl.Companion.toHttpUrlOrNull(cleanBase)
+            ?: error("عنوان الخادم غير صالح.")
+        require(parsed.isHttps) { "يُسمح باتصالات HTTPS فقط." }
+        return parsed.newBuilder().addPathSegments(path.trimStart('/')).build().toString()
+    }
+
     fun generateImage(prompt: String): String {
         val payload = json.encodeToString(ImageGenerationRequest(prompt))
         val request = Request.Builder()
-            .url(baseUrl.trimEnd('/') + "/v1/images/generate")
+            .url(remoteEndpoint("v1/images/generate"))
             .apply {
                 if (appToken.isNotBlank()) addHeader("X-Casper-Token", appToken)
                 addHeader("X-Casper-Device-ID", deviceId)
@@ -115,7 +126,7 @@ class ChatRepository(
     fun translate(text: String): String {
         val payload = json.encodeToString(TranslationRequest(text))
         val request = Request.Builder()
-            .url(baseUrl.trimEnd('/') + "/v1/translate")
+            .url(remoteEndpoint("v1/translate"))
             .apply {
                 if (appToken.isNotBlank()) addHeader("X-Casper-Token", appToken)
                 addHeader("X-Casper-Device-ID", deviceId)
