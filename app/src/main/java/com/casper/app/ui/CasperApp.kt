@@ -49,6 +49,10 @@ import coil.compose.AsyncImage
 import com.casper.app.data.ChatMessage
 import com.casper.app.service.CasperOverlayService
 import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 private val Navy = Color(0xFF101827)
 private val Panel = Color(0xFF1D2A3D)
@@ -344,6 +348,66 @@ private fun CasperTools(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("أدوات كاسبر", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        var currentTime by remember { mutableStateOf(LocalDateTime.now()) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                currentTime = LocalDateTime.now()
+                delay(1000)
+            }
+        }
+        val arabicDate = remember(currentTime) {
+            currentTime.format(
+                DateTimeFormatter.ofPattern(
+                    "EEEE، d MMMM yyyy",
+                    Locale("ar")
+                )
+            )
+        }
+        val arabicTime = remember(currentTime) {
+            currentTime.format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+        }
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Panel, Color(0xFF17263A))), RoundedCornerShape(18.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(arabicTime, color = Cyan, fontSize = 28.sp, fontWeight = FontWeight.Black)
+            Text(arabicDate, color = Color.White, fontSize = 14.sp)
+            Text("الوقت والتاريخ بحسب الساعة المحلية لهذا الهاتف", color = Color.LightGray, fontSize = 11.sp)
+        }
+        Text("اكتشف واقرأ", color = Color.White, fontWeight = FontWeight.Bold)
+        val discoveryTopics = listOf(
+            "الطقس" to "https://www.google.com/search?q=%D8%AD%D8%A7%D9%84%D8%A9+%D8%A7%D9%84%D8%B7%D9%82%D8%B3+%D8%A7%D9%84%D9%8A%D9%88%D9%85",
+            "الأخبار" to "https://news.google.com/home?hl=ar&gl=XX&ceid=XX:ar",
+            "التاريخ" to "https://www.google.com/search?q=%D8%A7%D8%AE%D8%AA%D8%B1%D8%B9%D8%A9+%D8%A3%D8%B1%D8%A3%D8%AB%D8%A7%D8%B2+%D8%AA%D8%A7%D8%B1%D9%8A%D8%AE%D9%8A%D8%A9",
+            "الغرائب" to "https://www.google.com/search?q=%D9%82%D8%B5%D8%B5+%D9%88%D9%85%D8%B4%D8%A7%D8%BA%D8%A8%D8%A9+%D9%88%D8%BA%D8%B1%D8%A7%D8%A6%D8%A8+%D8%A7%D9%84%D8%B9%D8%A7%D9%84%D9%85",
+            "السفر والسياحة" to "https://www.google.com/travel/explore",
+            "العمل والوظائف" to "https://www.google.com/search?q=%D9%88%D8%B8%D8%A7%D8%A6%D9%81+%D9%88%D9%81%D8%B1%D8%B5+%D8%B9%D9%85%D9%84",
+            "الاكتشافات والإختراعات" to "https://www.google.com/search?q=%D8%A3%D8%AD%D8%AF%D8%AB+%D8%A7%D9%84%D8%A7%D8%AE%D8%AA%D8%B1%D8%A7%D8%B9%D8%A7%D8%AA+%D9%88%D8%A7%D9%84%D8%A7%D9%83%D8%AA%D8%B4%D8%A7%D9%81%D8%A7%D8%AA",
+            "الحفلات والفنون" to "https://www.google.com/search?q=%D8%AD%D9%81%D9%84%D8%A7%D8%AA+%D9%88%D9%85%D8%B5%D8%B4%D8%A6%D8%B1%D8%AA+%D9%81%D9%86%D9%8A%D8%A9",
+            "القرآن الكريم" to "https://quran.com/",
+            "العلوم والصحة" to "https://www.google.com/search?q=%D8%A2%D8%AE%D8%B1+%D8%A9%D8%B1%D8%B9%D8%A7%D8%AF%D8%A7%D8%AA+%D8%A7%D9%84%D8%B5%D8%AD%D8%A9+%D9%88%D8%A7%D9%84%D8%B9%D9%84%D9%88%D9%85",
+            "التقنية والذكاء" to "https://www.google.com/search?q=%D8%A3%D8%AD%D8%AF%D8%AB+%D8%A3%D8%AE%D8%A8%D8%A7%D8%B1+%D8%A7%D9%84%D8%AA%D9%82%D9%86%D9%8A%D8%A9",
+            "الرسم والتصميم" to "https://www.google.com/search?q=%D8%A3%D8%AD%D8%AF%D8%AB+%D8%A3%D9%81%D9%83%D8%A7%D8%B1+%D8%A7%D9%84%D8%B1%D8%B3%D8%A7%D9%85+%D8%A7%D9%84%D8%AA%D8%B5%D8%A7%D9%85%D9%85",
+            "الرياضة" to "https://www.google.com/search?q=%D8%A3%D8%AE%D8%A8%D8%A7%D8%B1+%D8%A7%D9%84%D8%B1%D9%8A%D8%A7%D8%B6%D8%A9",
+            "الطبخ والوصفات" to "https://www.google.com/search?q=%D9%88%D9%88%D8%A8%D5%8A+%D9%88%D8%B6%D9%82%D8%A7%D8%AA+%D8%B9%D8%B1%D8%A8%D9%8A%D9%85",
+            "جميع المواضيع" to "https://www.google.com/search?q=%D8%A3%D9%87%D9%85+%D9%85%D9%88%D8%A7%D8%B6%D9%8A%D8%B9+%D8%A7%D9%84%D9%8A%D9%88%D9%85"
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            discoveryTopics.forEach { (title, url) ->
+                OutlinedButton(onClick = {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: ActivityNotFoundException) {
+                        status = "تعذر فتح متصفح الموقع."
+                    }
+                }) { Text(title) }
+            }
+        }
         Text("أوامر مستقلة", color = Color.White, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(
