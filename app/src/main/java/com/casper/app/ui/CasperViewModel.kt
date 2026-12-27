@@ -36,6 +36,8 @@ import java.util.Locale
 import java.util.UUID
 import java.security.MessageDigest
 import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 private const val WELCOME_MESSAGE = "أهلاً! أنا كاسبر. ما الذي يشغل بالك اليوم؟"
 
@@ -538,6 +540,26 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     fromUser = false,
                     source = result.source
                 ))
+                // Keep a rolling local transcript backup in CASPER Workspace.
+                runCatching {
+                    val snapshot = JSONArray()
+                    (history + listOf(
+                        ChatTurn("user", text),
+                        ChatTurn("assistant", result.reply)
+                    )).takeLast(40).forEach { turn ->
+                        snapshot.put(JSONObject().put("role", turn.role).put("text", turn.content))
+                    }
+                    workspace.store(
+                        WorkspaceArea.BACKUPS,
+                        "conversation_latest.json",
+                        JSONObject()
+                            .put("conversation_id", session)
+                            .put("saved_at", System.currentTimeMillis())
+                            .put("turns", snapshot)
+                            .toString(2).toByteArray(Charsets.UTF_8)
+                    )
+                }.onFailure { Log.w("CasperWorkspace", "Could not save conversation backup", it) }
+
                 // Archive code/build outputs as immutable local revisions.
                 if (taskMode.contains("code", ignoreCase = true) ||
                     taskMode.contains("build", ignoreCase = true) ||
