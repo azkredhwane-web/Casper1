@@ -50,6 +50,7 @@ import com.casper.app.data.ChatMessage
 import com.casper.app.search.CasperSearchActivity
 import com.casper.app.workspace.CasperWorkspaceActivity
 import com.casper.app.monitor.CasperMonitorActivity
+import com.casper.app.CasperDeviceAccessActivity
 import com.casper.app.service.CasperOverlayService
 import java.io.File
 import java.time.LocalDateTime
@@ -97,6 +98,9 @@ fun CasperApp(vm: CasperViewModel) {
                 }
                 TextButton(onClick = { context.startActivity(Intent(context, CasperMonitorActivity::class.java)) }) {
                     Text("المتابعة", color = Cyan)
+                }
+                TextButton(onClick = { context.startActivity(Intent(context, CasperDeviceAccessActivity::class.java)) }) {
+                    Text("بيئة الهاتف", color = Cyan)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
