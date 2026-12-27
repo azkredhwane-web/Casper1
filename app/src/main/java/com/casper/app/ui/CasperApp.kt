@@ -1,5 +1,13 @@
 package com.casper.app.ui
 
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,6 +38,7 @@ fun CasperApp(vm: CasperViewModel) {
     val state by vm.state.collectAsState()
     var input by remember { mutableStateOf("") }
     var showDreams by remember { mutableStateOf(false) }
+    var showTools by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -36,6 +46,12 @@ fun CasperApp(vm: CasperViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { showDreams = !showDreams }) {
                         Text(if (showDreams) "المحادثة" else "أحلامي", color = Cyan)
+                    }
+                    TextButton(onClick = {
+                        showDreams = false
+                        showTools = !showTools
+                    }) {
+                        Text(if (showTools) "المحادثة" else "أدوات", color = Cyan)
                     }
                     AssistChip(onClick = {}, label = { Text(state.mode) })
                 }
@@ -54,6 +70,8 @@ fun CasperApp(vm: CasperViewModel) {
             Spacer(Modifier.height(12.dp))
             if (showDreams) {
                 CasperDreams(Modifier.weight(1f))
+            } else if (showTools) {
+                CasperTools(input, onInputChange = { input = it }, Modifier.weight(1f))
             } else {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = false, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.messages, key = { it.id }) { msg -> MessageBubble(msg) }
@@ -79,6 +97,86 @@ fun CasperApp(vm: CasperViewModel) {
                 Text("مالك التطبيق: رضوان علي زروقي", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
             }
         }
+    }
+}
+
+@Composable
+private fun CasperTools(query: String, onInputChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var status by remember { mutableStateOf("") }
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val recognized = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!recognized.isNullOrBlank()) {
+                onInputChange(recognized)
+                status = "تم تحويل الصوت إلى نص."
+            } else {
+                status = "لم يتم التعرف على كلام واضح."
+            }
+        }
+    }
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            try {
+                speechLauncher.launch(
+                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                )
+            } catch (_: ActivityNotFoundException) {
+                status = "لا تتوفر خدمة للتعرف على الصوت في هذا الجهاز."
+            }
+        } else {
+            status = "يلزم إذن الميكروفون لاستخدام الإملاء الصوتي."
+        }
+    }
+
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("أدوات كاسبر", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("اكتب استعلاماً أو رقماً في خانة المحادثة، ثم اختر أداة. لا تُجرى مكالمات أو مشاركات دون تأكيدك.", color = Color.LightGray, fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                if (query.isBlank()) {
+                    status = "اكتب عبارة البحث في خانة المحادثة أولاً."
+                } else {
+                    try {
+                        context.startActivity(Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://www.google.com/search?q=${Uri.encode(query.trim())}")
+                        ))
+                    } catch (_: ActivityNotFoundException) {
+                        status = "تعذّر فتح متصفح للبحث."
+                    }
+                }
+            }) { Text("بحث ويب") }
+            OutlinedButton(onClick = {
+                val number = query.filter { it.isDigit() || it in "+*#,;" }
+                try {
+                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+                } catch (_: ActivityNotFoundException) {
+                    status = "لا يتوفر تطبيق اتصال لفتح لوحة الاتصال."
+                }
+            }) { Text("لوحة الاتصال") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+            }) { Text("إملاء صوتي") }
+            OutlinedButton(onClick = {
+                if (query.isBlank()) {
+                    status = "اكتب نصاً لمشاركته أولاً."
+                } else {
+                    val shareIntent = Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, query)
+                    context.startActivity(Intent.createChooser(shareIntent, "مشاركة النص"))
+                }
+            }) { Text("مشاركة نص") }
+        }
+        if (status.isNotBlank()) Text(status, color = Cyan, fontSize = 13.sp)
     }
 }
 
