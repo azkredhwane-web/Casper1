@@ -16,6 +16,12 @@ class ImageGenerationRequest(BaseModel):
 class ImageGenerationResponse(BaseModel):
     imageData: str
 
+class TranslationRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=10000)
+
+class TranslationResponse(BaseModel):
+    text: str
+
 API_KEY = os.getenv("LLM_API_KEY", "")
 BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 MODEL = os.getenv("LLM_MODEL", "gpt-4o")
@@ -138,3 +144,44 @@ async def generate_image(
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         logger.warning("Image generation request failed: %s", exc)
         raise HTTPException(status_code=502, detail="Image generation provider failed") from exc
+
+@app.post("/v1/translate", response_model=TranslationResponse)
+async def translate_text(
+    req: TranslationRequest,
+    x_casper_token: str | None = Header(default=None),
+    x_casper_device_id: str | None = Header(default=None)
+):
+    verify_device_id(x_casper_device_id)
+    if APP_TOKEN and x_casper_token != APP_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid app token")
+    if not API_KEY or not MODEL:
+        raise HTTPException(status_code=503, detail="Translation is not configured")
+    try:
+        async with httpx.AsyncClient(timeout=40) as client:
+            response = await client.post(
+                BASE_URL + "/chat/completions",
+                headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"},
+                json={
+                    "model": MODEL,
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": (
+                                "ترجم النص التالي إلى العربية الفصحى الواضحة. "
+                                "احفظ الأسماء والأرقام والروابط والأكواد قدر الإمكان، "
+                                "ولا تضف تفسيراً ولا تعليقاً خارج الترجمة."
+                            )
+                        },
+                        {"role": "user", "content": req.text}
+                    ],
+                    "temperature": 0.2
+                }
+            )
+            response.raise_for_status()
+            translated = response.json()["choices"][0]["message"]["content"].strip()
+            if not translated:
+                raise ValueError("Empty translation response")
+        return TranslationResponse(text=translated)
+    except (httpx.HTTPError, KeyError, ValueError) as exc:
+        logger.warning("Translation request failed: %s", exc)
+        raise HTTPException(status_code=502, detail="Translation provider failed") from exc

@@ -1,12 +1,15 @@
 package com.casper.app.ui
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.casper.app.data.CasperDatabase
@@ -17,6 +20,7 @@ import com.casper.app.data.ChatRepository
 import com.casper.app.data.ChatTurn
 import com.casper.app.data.DeviceIdentity
 import com.casper.app.data.SavedMemoryEntity
+import com.casper.app.data.SelfUpdateRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,12 +38,19 @@ data class CasperState(
     val messages: List<ChatMessage> = listOf(ChatMessage(-1, WELCOME_MESSAGE, false, "local")),
     val busy: Boolean = false,
     val mood: String = "فضولي",
-    val mode: String = "هجين"
+    val mode: String = "هجين",
+    val personality: String = "فضولي",
+    val expression: String = "neutral",
+    val speaking: Boolean = false,
+    val avatarPath: String? = null,
+    val voiceName: String = "افتراضي",
+    val screenText: String = ""
 )
 
 class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("casper_learning", android.content.Context.MODE_PRIVATE)
     private val connectionPrefs = app.getSharedPreferences("casper_connection", android.content.Context.MODE_PRIVATE)
+    private val personalityPrefs = app.getSharedPreferences("casper_personality", android.content.Context.MODE_PRIVATE)
     private val database = CasperDatabase.create(app)
     private val dao = database.casperDao()
     val deviceBindingId = DeviceIdentity.hashedAndroidId(app)
@@ -47,6 +58,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private var speechReady = false
     private var textToSpeech: TextToSpeech? = null
     private var repo = createRepository()
+    private val selfUpdater = SelfUpdateRepository(app)
     val serverUrl: String
         get() = connectionPrefs.getString("server_url", BuildConfig.DEFAULT_API_BASE).orEmpty()
     val appToken: String
@@ -54,7 +66,16 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val session = prefs.getString("conversation_id", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("conversation_id", it).apply()
     }
-    private val _state = MutableStateFlow(CasperState())
+    private var initialPersonality = personalityPrefs.getString("profile", "فضولي") ?: "فضولي"
+    private val initialAvatar = prefs.getString("avatar_path", null)
+    private var currentAvatarPath = initialAvatar
+    private var selectedVoiceId: String? = null
+    private val _state = MutableStateFlow(
+        CasperState(
+            personality = initialPersonality,
+            avatarPath = initialAvatar
+        )
+    )
     val state: StateFlow<CasperState> = _state
 
     private val initialization = viewModelScope.async(Dispatchers.IO) {
@@ -72,6 +93,17 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     languageResult != TextToSpeech.LANG_NOT_SUPPORTED
             }
         }
+        textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                _state.value = _state.value.copy(speaking = true)
+            }
+            override fun onDone(utteranceId: String?) {
+                _state.value = _state.value.copy(speaking = false)
+            }
+            override fun onError(utteranceId: String?) {
+                _state.value = _state.value.copy(speaking = false)
+            }
+        })
         viewModelScope.launch(Dispatchers.IO) {
             initialization.await()
             dao.observeMessages(session).collect { stored ->
@@ -140,6 +172,29 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun translateText(text: String, onResult: (String) -> Unit) {
+        val clean = text.trim()
+        if (clean.isEmpty() || _state.value.busy) return
+        _state.value = _state.value.copy(busy = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val translated = repo.translate(clean)
+                dao.insertMessage(ChatMessageEntity(
+                    conversationId = session,
+                    text = "ترجمة: $translated",
+                    fromUser = false,
+                    source = "cloud"
+                ))
+                onResult(translated)
+                _state.value = _state.value.copy(busy = false, mode = "متصل")
+            } catch (exception: Exception) {
+                Log.e("CasperViewModel", "Translation failed", exception)
+                onResult("تعذرت الترجمة. تحقق من إعدادات الخادم واتصال الإنترنت.")
+                _state.value = _state.value.copy(busy = false)
+            }
+        }
+    }
+
     fun saveConnectionSettings(serverUrl: String, appToken: String): Boolean {
         val normalizedUrl = serverUrl.trim().trimEnd('/') + "/"
         val uri = Uri.parse(normalizedUrl)
@@ -156,7 +211,102 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         val engine = textToSpeech ?: return false
         if (!speechReady) return false
         engine.stop()
+        _state.value = _state.value.copy(expression = "speaking")
         return engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString()) != TextToSpeech.ERROR
+    }
+
+    fun setPersonality(profile: String) {
+        if (profile !in setOf("فضولي", "هادئ", "مغامر")) return
+        initialPersonality = profile
+        personalityPrefs.edit().putString("profile", profile).apply()
+        _state.value = _state.value.copy(
+            personality = profile,
+            expression = "neutral"
+        )
+    }
+
+    fun setAvatar(uri: Uri): Boolean {
+        return try {
+            val avatarDirectory = File(getApplication<Application>().filesDir, "casper_avatar")
+            if (!avatarDirectory.exists() && !avatarDirectory.mkdirs()) return false
+            val avatarFile = File(avatarDirectory, "avatar.jpg")
+            getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                avatarFile.outputStream().use { output -> input.copyTo(output) }
+            } ?: return false
+            prefs.edit().putString("avatar_path", avatarFile.absolutePath).apply()
+            currentAvatarPath = avatarFile.absolutePath
+            _state.value = _state.value.copy(avatarPath = avatarFile.absolutePath)
+            true
+        } catch (exception: Exception) {
+            Log.e("CasperViewModel", "Unable to save avatar image", exception)
+            false
+        }
+    }
+
+    fun clearAvatar() {
+        currentAvatarPath?.let { path ->
+            try {
+                File(path).delete()
+            } catch (_: Exception) {
+            }
+        }
+        currentAvatarPath = null
+        prefs.edit().remove("avatar_path").apply()
+        _state.value = _state.value.copy(avatarPath = null)
+    }
+
+    fun availableVoices(): List<Pair<String, String>> {
+        val voices = textToSpeech?.voices?.filter { voice ->
+            voice.locale.language == "ar" || voice.locale.language == "en"
+        }.orEmpty()
+        return voices.distinctBy { it.name }.take(8).map { voice ->
+            val language = if (voice.locale.language == "ar") "عربي" else "English"
+            "$language · ${voice.name}" to voice.name
+        }
+    }
+
+    fun setVoice(voiceId: String) {
+        val voice = textToSpeech?.voices?.firstOrNull { it.name == voiceId }
+        if (voice != null) {
+            textToSpeech?.voice = voice
+            selectedVoiceId = voiceId
+            _state.value = _state.value.copy(voiceName = voice.name)
+        }
+    }
+
+    fun setScreenText(text: String) {
+        _state.value = _state.value.copy(screenText = text.take(12000))
+    }
+
+    private fun personalityPrompt(profile: String): String = when (profile) {
+        "هادئ" -> "أنت كاسبر: رفيق هادئ وواثق، تتحدث باختصار وبدون مبالغة، وتظهر التعاطف مع وضوح الرأي."
+        "مغامر" -> "أنت كاسبر: رفيق فضولي ومغامر، تقترح تجارب وأفكاراً مبتكرة، وتبقي الأسئلة ذات صلة."
+        else -> "أنت كاسبر: رفيق فضولي ومتحمس للتفاصيل، تستخدم أسئلة ذكية وتقدّم رأياً مستقلاً."
+    }
+
+    fun checkForUpdate(onResult: (String, Uri?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val releaseName = selfUpdater.latestReleaseName()
+                val apkUri = selfUpdater.downloadLatestUpdate()
+                val message = "تتوفر حزمة التحديث $releaseName."
+                viewModelScope.launch(Dispatchers.Main) { onResult(message, apkUri) }
+            } catch (exception: Exception) {
+                Log.e("CasperViewModel", "Self-update check failed", exception)
+                viewModelScope.launch(Dispatchers.Main) {
+                    onResult("لا يتوفر تحديث جاهز الآن أو تعذر الاتصال بـ GitHub.", null)
+                }
+            }
+        }
+    }
+
+    fun installUpdate(uri: Uri) {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        getApplication<Application>().startActivity(intent)
     }
 
     private fun createRepository() = ChatRepository(
@@ -182,7 +332,14 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     fromUser = true,
                     imagePath = image?.second
                 ))
-                val result = repo.answer(text, session, memory.toList(), history, image?.first)
+                val result = repo.answer(
+                    text,
+                    session,
+                    memory.toList(),
+                    history,
+                    image?.first,
+                    personalityPrompt(initialPersonality)
+                )
                 dao.insertMessage(ChatMessageEntity(
                     conversationId = session,
                     text = result.reply,
@@ -192,6 +349,11 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(
                     busy = false,
                     mood = result.mood,
+                    expression = when {
+                        result.mood.contains("فرح") || result.mood.contains("متفاعل") -> "happy"
+                        result.mood.contains("قلق") || result.mood.contains("متأمل") -> "thinking"
+                        else -> "neutral"
+                    },
                     mode = if (result.source == "cloud") "متصل" else "محلي"
                 )
             } catch (exception: Exception) {

@@ -24,7 +24,8 @@ class ChatRepository(
         conversationId: String,
         memory: List<String> = emptyList(),
         history: List<ChatTurn> = emptyList(),
-        imageData: String? = null
+        imageData: String? = null,
+        personality: String = "أنت كاسبر: روبوت رفيق مستقل وذكي وعفوي."
     ): ChatResponse {
         return try {
             val payload = json.encodeToString(ChatRequest(
@@ -33,7 +34,7 @@ class ChatRepository(
                 memory = memory,
                 history = history,
                 imageData = imageData,
-                personality = "أنت كاسبر: روبوت رفيق مستقل وذكي وعفوي، صوتك أنثوي عند النطق. ناقش باحترام، لا توافق آلياً، ميّز الحقيقة عن التخمين، ولا تدّع امتلاك مشاعر أو ذاكرة غير موجودة."
+                personality = personality
             ))
             val request = Request.Builder()
                 .url(baseUrl.trimEnd('/') + "/v1/chat")
@@ -78,6 +79,24 @@ class ChatRepository(
             json.decodeFromString<ImageGenerationResponse>(
                 response.body?.string() ?: error("Empty image response")
             ).imageData
+        }
+    }
+
+    fun translate(text: String): String {
+        val payload = json.encodeToString(TranslationRequest(text))
+        val request = Request.Builder()
+            .url(baseUrl.trimEnd('/') + "/v1/translate")
+            .apply {
+                if (appToken.isNotBlank()) addHeader("X-Casper-Token", appToken)
+                addHeader("X-Casper-Device-ID", deviceId)
+            }
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("Translation server returned ${response.code}")
+            json.decodeFromString<TranslationResponse>(
+                response.body?.string() ?: error("Empty translation response")
+            ).text
         }
     }
 }

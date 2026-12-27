@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.location.LocationManager
 import android.net.Uri
+import android.provider.Settings
 import android.provider.CalendarContract
 import android.speech.RecognizerIntent
 import android.widget.Toast
@@ -25,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Refresh
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.casper.app.data.ChatMessage
+import com.casper.app.service.CasperOverlayService
 import java.io.File
 
 private val Navy = Color(0xFF101827)
@@ -107,7 +110,7 @@ fun CasperApp(vm: CasperViewModel) {
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(24.dp)).padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                CasperBotFace(state.mood)
+                CasperBotFace(state.mood, state.expression, state.speaking, state.avatarPath)
                 Text("أنا كاسبر", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text("لدي رأيي الخاص… ولن أوافقك دائماً", color = Color.LightGray, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
@@ -123,6 +126,8 @@ fun CasperApp(vm: CasperViewModel) {
                     deviceId = vm.deviceBindingId,
                     serverUrl = vm.serverUrl,
                     appToken = vm.appToken,
+                    personality = state.personality,
+                    screenText = state.screenText,
                     onInputChange = { input = it },
                     onAnalyzeImage = { uri, question ->
                         showTools = false
@@ -136,7 +141,15 @@ fun CasperApp(vm: CasperViewModel) {
                         showTools = false
                         vm.generateImage(prompt)
                     },
+                    onTranslate = { text -> vm.translateText(text) {} },
                     onSaveConnection = vm::saveConnectionSettings,
+                    onPersonalityChange = vm::setPersonality,
+                    onSetAvatar = vm::setAvatar,
+                    onClearAvatar = vm::clearAvatar,
+                    availableVoices = vm.availableVoices(),
+                    onSetVoice = vm::setVoice,
+                    onCheckUpdate = vm::checkForUpdate,
+                    onInstallUpdate = vm::installUpdate,
                     modifier = Modifier.weight(1f)
                 )
             } else if (showGames) {
@@ -194,19 +207,36 @@ private fun CasperTools(
     deviceId: String,
     serverUrl: String,
     appToken: String,
+    personality: String,
+    screenText: String,
     onInputChange: (String) -> Unit,
     onAnalyzeImage: (Uri, String) -> Unit,
     onAnalyzeBitmap: (Bitmap, String) -> Unit,
     onGenerateImage: (String) -> Unit,
+    onTranslate: (String) -> Unit,
     onSaveConnection: (String, String) -> Boolean,
+    onPersonalityChange: (String) -> Unit,
+    onSetAvatar: (Uri) -> Boolean,
+    onClearAvatar: () -> Unit,
+    availableVoices: List<Pair<String, String>>,
+    onSetVoice: (String) -> Unit,
+    onCheckUpdate: ((String, Uri?) -> Unit) -> Unit,
+    onInstallUpdate: (Uri) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var status by remember { mutableStateOf("") }
+    var pendingUpdateUri by remember { mutableStateOf<Uri?>(null) }
     var editedServerUrl by remember { mutableStateOf(serverUrl) }
     var editedAppToken by remember { mutableStateOf(appToken) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onAnalyzeImage(uri, query)
+    }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            status = if (onSetAvatar(uri)) "حُفظت الصورة الشخصية على هذا الهاتف."
+            else "تعذّر حفظ الصورة الشخصية."
+        }
     }
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null) onAnalyzeBitmap(bitmap, query)
@@ -285,6 +315,91 @@ private fun CasperTools(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("أدوات كاسبر", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("شخصية كاسبر", color = Color.White, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("فضولي", "هادئ", "مغامر").forEach { profile ->
+                FilterChip(
+                    selected = personality == profile,
+                    onClick = { onPersonalityChange(profile) },
+                    label = { Text(profile) }
+                )
+            }
+        }
+        Text("الصورة الشخصية", color = Color.White, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }) { Text("اختيار صورة") }
+            OutlinedButton(onClick = {
+                onClearAvatar()
+                status = "أُزيلت الصورة الشخصية وعادت الشخصية الرسومية."
+            }) { Text("إزالة الصورة") }
+        }
+        if (availableVoices.isNotEmpty()) {
+            Text("صوت النطق", color = Color.White, fontWeight = FontWeight.Bold)
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                availableVoices.forEach { (label, id) ->
+                    OutlinedButton(onClick = {
+                        onSetVoice(id)
+                        status = "تم اختيار الصوت: $label"
+                    }) { Text(label) }
+                }
+            }
+        }
+        Text("التفاعل العائم والشاشة", color = Color.White, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                if (Settings.canDrawOverlays(context)) {
+                    context.startService(Intent(context, CasperOverlayService::class.java))
+                    status = "أُضيفت الأيقونة العائمة."
+                } else {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                    )
+                }
+            }) { Text("أيقونة عائمة") }
+            OutlinedButton(onClick = {
+                context.stopService(Intent(context, CasperOverlayService::class.java))
+                status = "أُزيلت الأيقونة العائمة."
+            }) { Text("إزالة العائمة") }
+        }
+        OutlinedButton(onClick = {
+            try {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                status = "فعّل «كاسبر — قارئ الشاشة» من إعدادات إمكانية الوصول."
+            } catch (_: ActivityNotFoundException) {
+                status = "تعذر فتح إعدادات إمكانية الوصول."
+            }
+        }) { Text("تفعيل قراءة الشاشة") }
+        if (screenText.isNotBlank()) {
+            Text("نص الشاشة المكتشف", color = Cyan, fontWeight = FontWeight.Bold)
+            Text(
+                screenText.take(1200),
+                color = Color.LightGray,
+                fontSize = 12.sp,
+                maxLines = 5
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = { onTranslate(screenText.take(10000)) }
+                ) { Text("ترجمة النص") }
+                OutlinedButton(onClick = {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://www.google.com/search?q=${Uri.encode(screenText.take(180).trim())}")
+                        )
+                    )
+                }) { Text("بحث عن النص") }
+            }
+        }
         Text("اكتب استعلاماً أو رقماً في خانة المحادثة، ثم اختر أداة. لا تُجرى مكالمات أو مشاركات دون تأكيدك.", color = Color.LightGray, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
@@ -347,6 +462,10 @@ private fun CasperTools(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
+                enabled = !busy && query.isNotBlank(),
+                onClick = { onTranslate(query) }
+            ) { Text("ترجمة للعربية") }
+            OutlinedButton(
                 enabled = !busy,
                 onClick = {
                     photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -364,6 +483,18 @@ private fun CasperTools(
             ) { Text("إنشاء صورة") }
         }
         Text("تحليل الصور يرسل الصورة إلى مزود الذكاء الاصطناعي. إنشاء الصور قد يستهلك رصيد API.", color = Color.LightGray, fontSize = 12.sp)
+        OutlinedButton(onClick = {
+            status = "جاري البحث عن تحديث..."
+            onCheckUpdate { updateStatus, apkUri ->
+                status = updateStatus
+                pendingUpdateUri = apkUri
+            }
+        }) { Text("البحث عن تحديث ذاتي") }
+        pendingUpdateUri?.let { uri ->
+            Button(onClick = { onInstallUpdate(uri) }) {
+                Text("تثبيت التحديث")
+            }
+        }
         HorizontalDivider(color = Color.Gray)
         Text("ربط هذا الهاتف", color = Color.White, fontWeight = FontWeight.Bold)
         Text("رمز الجهاز: ${deviceId.take(12)}…", color = Color.LightGray, fontSize = 12.sp)
@@ -620,22 +751,57 @@ private fun CasperDreams(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CasperBotFace(mood: String) {
+private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?) {
+    val speakingTransition = rememberInfiniteTransition(label = "speaking")
+    val mouthHeight by speakingTransition.animateFloat(
+        initialValue = 6f,
+        targetValue = if (speaking) 14f else 8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(220, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "mouth"
+    )
+    val eyeScale by animateFloatAsState(
+        targetValue = if (expression == "thinking") 0.72f else 1f,
+        animationSpec = tween(260),
+        label = "eyes"
+    )
     Box(Modifier.size(174.dp).background(Color(0xFF101722), RoundedCornerShape(42.dp)), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        avatarPath?.let { path ->
+            AsyncImage(
+                model = File(path),
+                contentDescription = "الصورة الشخصية المتحركة لكاسبر",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            )
+        } ?: Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Eye()
-                Eye()
+                Eye(expression, eyeScale)
+                Eye(expression, eyeScale)
             }
             Spacer(Modifier.height(18.dp))
-            Box(Modifier.width(34.dp).height(8.dp).background(Cyan, RoundedCornerShape(50)))
-            Spacer(Modifier.height(14.dp))
             Text("✦", color = Cyan, fontSize = 16.sp)
         }
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (avatarPath == null) 32.dp else 18.dp)
+                .width(if (expression == "happy") 46.dp else 34.dp)
+                .height(mouthHeight.dp)
+                .background(Cyan.copy(alpha = 0.82f), RoundedCornerShape(50))
+        )
     }
 }
-@Composable private fun Eye() {
-    Box(Modifier.size(width = 42.dp, height = 54.dp).background(Color(0xFFB9F3FF), RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+@Composable
+private fun Eye(expression: String, scale: Float) {
+    Box(
+        Modifier.size(
+            width = (42 * scale).dp,
+            height = (54 * scale).dp
+        ).background(Color(0xFFB9F3FF), RoundedCornerShape(50)),
+        contentAlignment = Alignment.Center
+    ) {
         Box(Modifier.size(25.dp).background(Color(0xFF087BAF), RoundedCornerShape(50)), contentAlignment = Alignment.TopEnd) {
             Box(Modifier.padding(4.dp).size(7.dp).background(Color.White, RoundedCornerShape(50)))
         }

@@ -24,6 +24,21 @@ data class ChatResponse(
 data class ImageGenerationRequest(val prompt: String)
 @Serializable
 data class ImageGenerationResponse(val imageData: String)
+@Serializable
+data class TranslationRequest(val text: String)
+@Serializable
+data class TranslationResponse(val text: String)
+@Serializable
+data class GitHubAsset(
+    val name: String,
+    val browser_download_url: String
+)
+@Serializable
+data class GitHubRelease(
+    val tag_name: String,
+    val draft: Boolean = false,
+    val assets: List<GitHubAsset>
+)
 data class ChatMessage(
     val id: Long,
     val text: String,

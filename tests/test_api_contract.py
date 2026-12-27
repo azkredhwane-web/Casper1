@@ -168,3 +168,37 @@ def test_chat_fails_closed_when_device_is_not_bound(monkeypatch):
         headers=DEVICE_HEADERS
     )
     assert response.status_code == 503
+
+def test_translation_endpoint(monkeypatch):
+    import backend.app.main as main
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "MODEL", "test-model")
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"message": {"content": "مرحبا بك"}}]}
+
+    class FakeClient:
+        def __init__(self, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            pass
+
+        async def post(self, url, headers, json):
+            return FakeResponse()
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
+    response = TestClient(app).post(
+        "/v1/translate",
+        json={"text": "Hello"},
+        headers=DEVICE_HEADERS
+    )
+    assert response.status_code == 200
+    assert response.json() == {"text": "مرحبا بك"}
