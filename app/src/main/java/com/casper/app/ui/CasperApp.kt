@@ -8,7 +8,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.location.LocationManager
 import android.net.Uri
+import android.provider.CalendarContract
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -209,6 +211,17 @@ private fun CasperTools(
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null) onAnalyzeBitmap(bitmap, query)
     }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            try {
+                cameraLauncher.launch(null)
+            } catch (_: ActivityNotFoundException) {
+                status = "لا يتوفر تطبيق كاميرا على هذا الجهاز."
+            }
+        } else {
+            status = "يلزم إذن الكاميرا عند التقاط صورة."
+        }
+    }
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val recognized = result.data
@@ -236,6 +249,34 @@ private fun CasperTools(
             }
         } else {
             status = "يلزم إذن الميكروفون لاستخدام الإملاء الصوتي."
+        }
+    }
+    val locationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val allowed = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (!allowed) {
+            status = "يلزم إذن الموقع عند طلبه، ويمكنك إلغاؤه في أي وقت."
+        } else {
+            val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val provider = when {
+                locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+                locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+                else -> null
+            }
+            val location = provider?.let {
+                try {
+                    locationManager.getLastKnownLocation(it)
+                } catch (_: SecurityException) {
+                    null
+                }
+            }
+            status = if (location != null) {
+                "الموقع: ${"%.5f".format(location.latitude)}, ${"%.5f".format(location.longitude)}"
+            } else {
+                "الموقع غير متاح الآن. تأكد من تشغيل تحديد الموقع."
+            }
         }
     }
 
@@ -285,6 +326,26 @@ private fun CasperTools(
             }) { Text("مشاركة نص") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                locationPermission.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            }) { Text("موقعي") }
+            OutlinedButton(onClick = {
+                val intent = Intent(Intent.ACTION_INSERT)
+                    .setData(CalendarContract.Events.CONTENT_URI)
+                    .putExtra(CalendarContract.Events.TITLE, query.ifBlank { "موعد كاسبر" })
+                try {
+                    context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                    status = "لا يتوفر تطبيق تقويم لإضافة الموعد."
+                }
+            }) { Text("تقويم") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 enabled = !busy,
                 onClick = {
@@ -294,11 +355,7 @@ private fun CasperTools(
             OutlinedButton(
                 enabled = !busy,
                 onClick = {
-                    try {
-                        cameraLauncher.launch(null)
-                    } catch (_: ActivityNotFoundException) {
-                        status = "لا يتوفر تطبيق كاميرا على هذا الجهاز."
-                    }
+                    cameraPermission.launch(Manifest.permission.CAMERA)
                 }
             ) { Text("التقاط صورة") }
             Button(
