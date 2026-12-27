@@ -124,15 +124,19 @@ fun CasperApp(vm: CasperViewModel) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(24.dp)).padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 CasperBotFace(state.mood, state.expression, state.speaking, state.avatarPath)
-                Text("أنا كاسبر", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("لدي رأيي الخاص… ولن أوافقك دائماً", color = Color.LightGray, fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("الحالة: ${state.mood}", color = Cyan, fontSize = 12.sp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("كاسبر", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("مساعدك الشخصي · الحالة: ${state.mood}", color = Cyan, fontSize = 11.sp)
+                }
+                Text("✦", color = Cyan, fontSize = 18.sp)
             }
             Spacer(Modifier.height(12.dp))
             if (showDreams) {
@@ -206,7 +210,7 @@ fun CasperApp(vm: CasperViewModel) {
                     if (state.busy) item { Text("كاسبر يفكر…", color = Cyan, modifier = Modifier.padding(8.dp)) }
                 }
             }
-            if (!showDreams) Row(
+            if (!showDreams && !showGames && !showTools && !showTemplates) Row(
                 Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1186,7 +1190,7 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
         animationSpec = tween(260),
         label = "eyes"
     )
-    Box(Modifier.size(252.dp).background(Color(0xFF101722), RoundedCornerShape(42.dp)), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(52.dp).background(Color(0xFF101722), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
         avatarPath?.let { path ->
             AsyncImage(
                 model = File(path),
@@ -1195,19 +1199,19 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop
             )
         } ?: Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Eye(expression, eyeScale)
                 Eye(expression, eyeScale)
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(3.dp))
             Text("✦", color = Cyan, fontSize = 16.sp)
         }
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (avatarPath == null) 32.dp else 18.dp)
-                .width(if (expression == "happy") 46.dp else 34.dp)
-                .height(mouthHeight.dp)
+                .padding(bottom = if (avatarPath == null) 6.dp else 4.dp)
+                .width(if (expression == "happy") 15.dp else 12.dp)
+                .height((mouthHeight / 2f).dp)
                 .background(Cyan.copy(alpha = 0.82f), RoundedCornerShape(50))
         )
     }
@@ -1216,13 +1220,13 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
 private fun Eye(expression: String, scale: Float) {
     Box(
         Modifier.size(
-            width = (42 * scale).dp,
-            height = (54 * scale).dp
+            width = (12 * scale).dp,
+            height = (16 * scale).dp
         ).background(Color(0xFFB9F3FF), RoundedCornerShape(50)),
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(25.dp).background(Color(0xFF087BAF), RoundedCornerShape(50)), contentAlignment = Alignment.TopEnd) {
-            Box(Modifier.padding(4.dp).size(7.dp).background(Color.White, RoundedCornerShape(50)))
+        Box(Modifier.size(8.dp).background(Color(0xFF087BAF), RoundedCornerShape(50)), contentAlignment = Alignment.TopEnd) {
+            Box(Modifier.padding(1.dp).size(2.dp).background(Color.White, RoundedCornerShape(50)))
         }
     }
 }
