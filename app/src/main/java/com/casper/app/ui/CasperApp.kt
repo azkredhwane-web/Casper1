@@ -827,6 +827,7 @@ private fun CasperTemplates(
             "مميّز قابل للتوسعة دون نسخ تطبيقات الغير.",
             "أنشئ واجهة إضافة أصلية Android بمعمارية Plugin، حيث يعرّف كل مميز اسمًا وإذنًا وحالة تشغيل ويستقبل إخراج النص أو الصورة بوضوح."
         )
+    )
         var openedMiniApp by remember { mutableStateOf<com.casper.app.data.MiniAppEntity?>(null) }
         if (openedMiniApp != null) {
             MiniAppPreview(
