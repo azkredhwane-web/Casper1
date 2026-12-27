@@ -5,32 +5,24 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
-val casperApiBase = providers.gradleProperty("CASPER_API_BASE")
-    .orElse("http://10.0.2.2:8000/")
-    .get()
+val casperApiBase = providers.gradleProperty("CASPER_API_BASE").orElse("http://10.0.2.2:8000/").get()
 android {
     namespace = "com.casper.app"
     compileSdk = 35
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     defaultConfig {
         applicationId = "com.casper.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.0.0"
-        buildConfigField(
-            "String",
-            "DEFAULT_API_BASE",
-            "\"${casperApiBase.replace("\\", "\\\\").replace("\"", "\\\"")}\""
-        )
+        versionCode = 11
+        versionName = "1.1.0-local-ai"
+        ndk { abiFilters += listOf("arm64-v8a") }
+        externalNativeBuild { cmake { cppFlags += listOf("-std=c++17", "-O3") } }
+        buildConfigField("String", "DEFAULT_API_BASE", "\"${casperApiBase}\"")
         buildConfigField("String", "APP_API_TOKEN", "\"\"")
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+    kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }
