@@ -836,7 +836,6 @@ private fun CasperTemplates(
             )
             return
         }
-    )
     LazyColumn(
         modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
