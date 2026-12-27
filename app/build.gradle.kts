@@ -5,7 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
-val casperApiBase = providers.gradleProperty("CASPER_API_BASE").orElse("http://10.0.2.2:8000/").get()
+val casperApiBase = providers.gradleProperty("CASPER_API_BASE").orElse("").get()
 android {
     namespace = "com.casper.app"
     compileSdk = 35
