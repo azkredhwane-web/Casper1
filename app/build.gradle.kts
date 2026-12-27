@@ -14,12 +14,26 @@ android {
         applicationId = "com.casper.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
+        versionCode = 12
         versionName = "1.1.0-local-ai"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++17", "-O3") } }
         buildConfigField("String", "DEFAULT_API_BASE", "\"${casperApiBase}\"")
         buildConfigField("String", "APP_API_TOKEN", "\"\"")
+    }
+    signingConfigs {
+        create("release") {
+            storeFile = file("casper-release.jks")
+            storePassword = System.getenv("CASPER_STORE_PASSWORD")
+            keyAlias = System.getenv("CASPER_KEY_ALIAS")
+            keyPassword = System.getenv("CASPER_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     kotlinOptions { jvmTarget = "17" }
