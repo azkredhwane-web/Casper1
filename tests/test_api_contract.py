@@ -32,3 +32,48 @@ def test_app_token_is_required_when_configured(monkeypatch):
         "conversationId": "test-session"
     })
     assert response.status_code == 401
+
+def test_cloud_chat_forwards_local_conversation_history(monkeypatch):
+    import backend.app.main as main
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "MODEL", "test-model")
+    sent = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"message": {"content": "رد مستقل"}}]}
+
+    class FakeClient:
+        def __init__(self, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            pass
+
+        async def post(self, url, headers, json):
+            sent["messages"] = json["messages"]
+            return FakeResponse()
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
+    response = TestClient(app).post("/v1/chat", json={
+        "message": "ما رأيك؟",
+        "conversationId": "test-session",
+        "history": [
+            {"role": "user", "content": "أنا أحب الفلك."},
+            {"role": "assistant", "content": "ما أكثر ما يثير فضولك؟"}
+        ]
+    })
+
+    assert response.status_code == 200
+    assert response.json()["reply"] == "رد مستقل"
+    assert sent["messages"][-3:] == [
+        {"role": "user", "content": "أنا أحب الفلك."},
+        {"role": "assistant", "content": "ما أكثر ما يثير فضولك؟"},
+        {"role": "user", "content": "ما رأيك؟"}
+    ]

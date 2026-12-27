@@ -1,6 +1,6 @@
 import os
 import logging
-from typing import List
+from typing import List, Literal
 import httpx
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -14,10 +14,15 @@ BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 MODEL = os.getenv("LLM_MODEL", "gpt-4o")
 APP_TOKEN = os.getenv("APP_API_TOKEN", "")
 
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=6000)
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=6000)
     conversationId: str = Field(min_length=1, max_length=128)
     memory: List[str] = Field(default_factory=list, max_length=20)
+    history: List[ChatTurn] = Field(default_factory=list, max_length=20)
     personality: str = "أنت كاسبر: شخصية مستقلة وذكية وعفوية."
 
 class ChatResponse(BaseModel):
@@ -53,6 +58,7 @@ async def chat(req: ChatRequest, x_casper_token: str | None = Header(default=Non
     messages = [{"role": "system", "content": system}]
     if req.memory:
         messages.append({"role": "system", "content": "ذكريات صرح المستخدم بحفظها: " + " | ".join(req.memory)})
+    messages.extend(turn.model_dump() for turn in req.history)
     messages.append({"role": "user", "content": req.message})
     try:
         async with httpx.AsyncClient(timeout=40) as client:

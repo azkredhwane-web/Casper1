@@ -7,8 +7,11 @@ data class ChatRequest(
     val message: String,
     val conversationId: String,
     val memory: List<String> = emptyList(),
+    val history: List<ChatTurn> = emptyList(),
     val personality: String = "كاسبر شخصية مستقلة وذكية وعفوية، لها رأيها الخاص."
 )
+@Serializable
+data class ChatTurn(val role: String, val content: String)
 @Serializable
 data class ChatResponse(
     val reply: String,

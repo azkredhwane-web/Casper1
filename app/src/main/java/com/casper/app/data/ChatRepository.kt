@@ -18,12 +18,18 @@ class ChatRepository(
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS).readTimeout(35, TimeUnit.SECONDS).build()
 
-    fun answer(message: String, conversationId: String, memory: List<String> = emptyList()): ChatResponse {
+    fun answer(
+        message: String,
+        conversationId: String,
+        memory: List<String> = emptyList(),
+        history: List<ChatTurn> = emptyList()
+    ): ChatResponse {
         return try {
             val payload = json.encodeToString(ChatRequest(
                 message = message,
                 conversationId = conversationId,
                 memory = memory,
+                history = history,
                 personality = "أنت كاسبر: روبوت رفيق مستقل وذكي وعفوي، صوتك أنثوي عند النطق. ناقش باحترام، لا توافق آلياً، ميّز الحقيقة عن التخمين، ولا تدّع امتلاك مشاعر أو ذاكرة غير موجودة."
             ))
             val request = Request.Builder()
