@@ -41,18 +41,23 @@ private val SearchPanel = Color(0xFF1D2A3D)
 private val SearchCyan = Color(0xFF53D7F5)
 
 class CasperSearchActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_QUERY = "com.casper.app.search.QUERY"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { CasperSearchScreen(onBack = ::finish) } }
+        val initialQuery = intent.getStringExtra(EXTRA_QUERY).orEmpty()
+        setContent { MaterialTheme { CasperSearchScreen(initialQuery, onBack = ::finish) } }
     }
 }
 
 @Composable
-private fun CasperSearchScreen(onBack: () -> Unit) {
+private fun CasperSearchScreen(initialQuery: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { CasperSearchRepository(context) }
     val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(initialQuery) }
     var results by remember { mutableStateOf(emptyList<CasperSearchResult>()) }
     var selectedUrl by remember { mutableStateOf<String?>(null) }
     var selectedTitle by remember { mutableStateOf("") }
