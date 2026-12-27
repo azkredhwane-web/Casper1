@@ -10,6 +10,7 @@ import android.util.Log
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.casper.app.data.CasperDatabase
@@ -21,6 +22,7 @@ import com.casper.app.data.ChatTurn
 import com.casper.app.data.DeviceIdentity
 import com.casper.app.data.SavedMemoryEntity
 import com.casper.app.data.SelfUpdateRepository
+import com.casper.app.data.MiniAppEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +32,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.security.MessageDigest
 import kotlin.math.roundToInt
 
 private const val WELCOME_MESSAGE = "أهلاً! أنا كاسبر. ما الذي يشغل بالك اليوم؟"
@@ -44,13 +47,15 @@ data class CasperState(
     val speaking: Boolean = false,
     val avatarPath: String? = null,
     val voiceName: String = "افتراضي",
-    val screenText: String = ""
+    val screenText: String = "",
+    val miniApps: List<MiniAppEntity> = emptyList()
 )
 
 class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("casper_learning", android.content.Context.MODE_PRIVATE)
     private val connectionPrefs = app.getSharedPreferences("casper_connection", android.content.Context.MODE_PRIVATE)
     private val personalityPrefs = app.getSharedPreferences("casper_personality", android.content.Context.MODE_PRIVATE)
+    private val securityPrefs = app.getSharedPreferences("casper_security", android.content.Context.MODE_PRIVATE)
     private val database = CasperDatabase.create(app)
     private val dao = database.casperDao()
     val deviceBindingId = DeviceIdentity.hashedAndroidId(app)
@@ -106,6 +111,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         })
         viewModelScope.launch(Dispatchers.IO) {
             initialization.await()
+            _state.value = _state.value.copy(miniApps = dao.getMiniApps())
             dao.observeMessages(session).collect { stored ->
                 val messages = stored.map {
                     ChatMessage(it.id, it.text, it.fromUser, it.source, it.imagePath)
@@ -119,6 +125,53 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
 
     fun send(text: String) {
         val clean = text.trim()
+        if (clean.startsWith("أنشئ تطبيق")) {
+            val name = clean
+                .removePrefix("أنشئ تطبيق فرعي")
+                .removePrefix("أنشئ تطبيق")
+                .trim()
+                .trimStart(':', ' ')
+                .ifBlank { "تطبيق فرعي" }
+            if (createMiniApp(name, "مخصص")) {
+                _state.value = _state.value.copy(
+                    messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(),
+                        "أنشأت التطبيق الفرعي «$name» داخل Casper.",
+                        false,
+                        "local"
+                    )
+                )
+            }
+            return
+        }
+        if (clean.startsWith("احذف تطبيق فرعي") || clean.startsWith("احذف تطبيق")) {
+            val name = clean
+                .removePrefix("احذف تطبيق فرعي")
+                .removePrefix("احذف تطبيق")
+                .trim()
+            val target = _state.value.miniApps.firstOrNull { it.name.contains(name, ignoreCase = true) }
+            if (target != null) {
+                deleteMiniApp(target.id)
+                _state.value = _state.value.copy(
+                    messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(),
+                        "حذفت التطبيق الفرعي «${target.name}».",
+                        false,
+                        "local"
+                    )
+                )
+            } else {
+                _state.value = _state.value.copy(
+                    messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(),
+                        "لم أجد تطبيقاً فرعياً بهذا الاسم.",
+                        false,
+                        "local"
+                    )
+                )
+            }
+            return
+        }
         submit(clean, null, null)
     }
 
@@ -274,6 +327,63 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    val hasAppPin: Boolean
+        get() = securityPrefs.getString("pin_hash", null)?.isNotBlank() == true
+
+    fun setAppPin(pin: String): Boolean {
+        val clean = pin.filter(Char::isDigit)
+        if (clean.length !in 4..12) return false
+        securityPrefs.edit().putString("pin_hash", hashPin(clean)).apply()
+        return true
+    }
+
+    fun verifyAppPin(pin: String): Boolean =
+        securityPrefs.getString("pin_hash", null) == hashPin(pin.filter(Char::isDigit))
+
+    fun clearAppPin() {
+        securityPrefs.edit().remove("pin_hash").apply()
+    }
+
+    private fun hashPin(pin: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(pin.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun searchPhoneMedia(query: String): List<String> {
+        val needle = query.trim().lowercase()
+        if (needle.isEmpty()) return emptyList()
+        val matches = mutableListOf<String>()
+        val collections = listOf(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        )
+        collections.forEach { collection ->
+            val projection = arrayOf(
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.RELATIVE_PATH
+            )
+            getApplication<Application>().contentResolver.query(
+                collection,
+                projection,
+                null,
+                null,
+                "${MediaStore.MediaColumns.DISPLAY_NAME} ASC"
+            )?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                val pathIndex = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                while (cursor.moveToNext() && matches.size < 40) {
+                    val name = if (nameIndex >= 0) cursor.getString(nameIndex).orEmpty() else ""
+                    val path = if (pathIndex >= 0) cursor.getString(pathIndex).orEmpty() else ""
+                    if (name.lowercase().contains(needle) || path.lowercase().contains(needle)) {
+                        matches.add("${if (path.isBlank()) "" else "$path/"}$name")
+                    }
+                }
+            }
+        }
+        return matches.distinct().take(40)
+    }
+
     fun setScreenText(text: String) {
         _state.value = _state.value.copy(screenText = text.take(12000))
     }
@@ -420,6 +530,28 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 if (!File(path).delete()) Log.w("CasperViewModel", "Unable to delete local image file")
             }
             dao.clearConversation(session)
+        }
+    }
+
+    fun createMiniApp(name: String, kind: String = "مخصص"): Boolean {
+        val cleanName = name.trim().take(40)
+        if (cleanName.isEmpty()) return false
+        viewModelScope.launch(Dispatchers.IO) {
+            val miniApp = MiniAppEntity(
+                id = UUID.randomUUID().toString(),
+                name = cleanName,
+                kind = kind
+            )
+            dao.insertMiniApp(miniApp)
+            _state.value = _state.value.copy(miniApps = dao.getMiniApps())
+        }
+        return true
+    }
+
+    fun deleteMiniApp(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteMiniApp(id)
+            _state.value = _state.value.copy(miniApps = dao.getMiniApps())
         }
     }
 

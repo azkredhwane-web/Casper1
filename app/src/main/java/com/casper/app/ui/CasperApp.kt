@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -148,6 +150,10 @@ fun CasperApp(vm: CasperViewModel) {
                     onClearAvatar = vm::clearAvatar,
                     availableVoices = vm.availableVoices(),
                     onSetVoice = vm::setVoice,
+                    hasAppPin = vm.hasAppPin,
+                    onSetAppPin = vm::setAppPin,
+                    onClearAppPin = vm::clearAppPin,
+                    onSearchFiles = vm::searchPhoneMedia,
                     onCheckUpdate = vm::checkForUpdate,
                     onInstallUpdate = vm::installUpdate,
                     modifier = Modifier.weight(1f)
@@ -157,6 +163,9 @@ fun CasperApp(vm: CasperViewModel) {
             } else if (showTemplates) {
                 CasperTemplates(
                     modifier = Modifier.weight(1f),
+                    miniApps = state.miniApps,
+                    onCreateMiniApp = vm::createMiniApp,
+                    onDeleteMiniApp = vm::deleteMiniApp,
                     onUseTemplate = { prompt ->
                         showTemplates = false
                         vm.send(prompt)
@@ -209,6 +218,10 @@ private fun CasperTools(
     appToken: String,
     personality: String,
     screenText: String,
+    hasAppPin: Boolean,
+    onSetAppPin: (String) -> Boolean,
+    onClearAppPin: () -> Unit,
+    onSearchFiles: (String) -> List<String>,
     onInputChange: (String) -> Unit,
     onAnalyzeImage: (Uri, String) -> Unit,
     onAnalyzeBitmap: (Bitmap, String) -> Unit,
@@ -227,6 +240,20 @@ private fun CasperTools(
     val context = LocalContext.current
     var status by remember { mutableStateOf("") }
     var pendingUpdateUri by remember { mutableStateOf<Uri?>(null) }
+    var newAppPin by remember { mutableStateOf("") }
+    var fileMatches by remember { mutableStateOf<List<String>>(emptyList()) }
+    val mediaPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants.values.any { it }
+        fileMatches = if (granted) onSearchFiles(query) else emptyList()
+        status = if (granted) "اكتمل البحث ضمن الوسائط التي سمحت بها." else "يلزم إذن الملفات للبحث."
+    }
+    val apkPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onInstallUpdate(uri)
+    }
     var editedServerUrl by remember { mutableStateOf(serverUrl) }
     var editedAppToken by remember { mutableStateOf(appToken) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -407,10 +434,11 @@ private fun CasperTools(
                     status = "اكتب عبارة البحث في خانة المحادثة أولاً."
                 } else {
                     try {
-                        context.startActivity(Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://www.google.com/search?q=${Uri.encode(query.trim())}")
-                        ))
+                        val target = if (query.trim().startsWith("http://") ||
+                            query.trim().startsWith("https://")
+                        ) query.trim()
+                        else "https://www.google.com/search?q=${Uri.encode(query.trim())}"
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
                     } catch (_: ActivityNotFoundException) {
                         status = "تعذّر فتح متصفح للبحث."
                     }
@@ -439,6 +467,20 @@ private fun CasperTools(
                     context.startActivity(Intent.createChooser(shareIntent, "مشاركة النص"))
                 }
             }) { Text("مشاركة نص") }
+            OutlinedButton(onClick = {
+                val subject = Uri.encode("رسالة من كاسبر")
+                val body = Uri.encode(query)
+                try {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_SENDTO,
+                            Uri.parse("mailto:?subject=$subject&body=$body")
+                        )
+                    )
+                } catch (_: ActivityNotFoundException) {
+                    status = "لا يتوفر تطبيق إيميل."
+                }
+            }) { Text("إرسال إيميل") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
@@ -493,6 +535,108 @@ private fun CasperTools(
         pendingUpdateUri?.let { uri ->
             Button(onClick = { onInstallUpdate(uri) }) {
                 Text("تثبيت التحديث")
+            }
+        }
+        Text("ملفات الهاتف والحماية", color = Color.White, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                mediaPermission.launch(
+                    arrayOf(
+                        Manifest.permission.READ_MEDIA_IMAGES,
+                        Manifest.permission.READ_MEDIA_VIDEO,
+                        Manifest.permission.READ_MEDIA_AUDIO
+                    )
+                )
+            }) { Text("بحث في الوسائط") }
+            OutlinedButton(onClick = {
+                try {
+                    context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                } catch (_: ActivityNotFoundException) {
+                    status = "تعذر فتح إعدادات الأمان."
+                }
+            }) { Text("حماية الهاتف") }
+        }
+        if (fileMatches.isNotEmpty()) {
+            fileMatches.take(20).forEach { match ->
+                Text(match, color = Color.LightGray, fontSize = 12.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                try {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.gms")
+                        )
+                    )
+                } catch (_: ActivityNotFoundException) {
+                    status = "تعذر فتح Play Protect."
+                }
+            }) { Text("Play Protect") }
+            OutlinedButton(onClick = {
+                try {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_SETTINGS))
+                } catch (_: ActivityNotFoundException) {
+                    status = "تعذر فتح قائمة التطبيقات."
+                }
+            }) { Text("إدارة التطبيقات") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                apkPicker.launch(arrayOf("application/vnd.android.package-archive"))
+            }) { Text("تثبيت APK") }
+            OutlinedButton(onClick = {
+                val packageName = query.trim()
+                if (!packageName.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+"))) {
+                    status = "اكتب اسم حزمة التطبيق في خانة المحادثة، مثل com.example.app."
+                } else {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_DELETE,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+            }) { Text("إزالة تطبيق") }
+            OutlinedButton(onClick = {
+                val packageName = query.trim()
+                if (!packageName.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+"))) {
+                    status = "اكتب اسم حزمة التطبيق لتعديل أذوناته."
+                } else {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+            }) { Text("أذونات التطبيق") }
+        }
+        Text("حماية التطبيق", color = Color.White, fontWeight = FontWeight.Bold)
+        OutlinedTextField(
+            value = newAppPin,
+            onValueChange = { newAppPin = it.filter(Char::isDigit).take(12) },
+            label = { Text("رمز PIN من 4 إلى 12 رقماً") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                status = if (onSetAppPin(newAppPin)) {
+                    "فُعل قفل التطبيق. سيطلب PIN عند التشغيل التالي."
+                } else {
+                    "يجب أن يكون PIN من 4 إلى 12 رقماً."
+                }
+            }) { Text(if (hasAppPin) "تغيير PIN" else "تفعيل PIN") }
+            if (hasAppPin) {
+                OutlinedButton(onClick = {
+                    onClearAppPin()
+                    newAppPin = ""
+                    status = "أُزيل قفل التطبيق."
+                }) { Text("إزالة القفل") }
             }
         }
         HorizontalDivider(color = Color.Gray)
@@ -557,7 +701,82 @@ private fun CasperGames(modifier: Modifier = Modifier) {
 private data class AppTemplate(val title: String, val description: String, val prompt: String)
 
 @Composable
-private fun CasperTemplates(modifier: Modifier = Modifier, onUseTemplate: (String) -> Unit) {
+private fun MiniAppPreview(
+    miniApp: com.casper.app.data.MiniAppEntity,
+    onClose: () -> Unit
+) {
+    var taskText by remember { mutableStateOf("") }
+    val tasks = remember { mutableStateListOf<String>() }
+    var count by remember { mutableStateOf(0) }
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(miniApp.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onClose) { Text("رجوع", color = Cyan) }
+        }
+        Text("تطبيق فرعي مدمج · ${miniApp.kind}", color = Cyan, fontSize = 12.sp)
+        when (miniApp.kind) {
+            "مهام" -> {
+                OutlinedTextField(
+                    value = taskText,
+                    onValueChange = { taskText = it },
+                    label = { Text("مهمة جديدة") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(onClick = {
+                    if (taskText.trim().isNotBlank()) {
+                        tasks.add(taskText.trim())
+                        taskText = ""
+                    }
+                }) { Text("إضافة") }
+                tasks.forEachIndexed { index, task ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(task, color = Color.White)
+                        TextButton(onClick = { tasks.removeAt(index) }) {
+                            Text("حذف", color = Cyan)
+                        }
+                    }
+                }
+            }
+            "عداد" -> {
+                Text("$count", color = Cyan, fontSize = 48.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { count++ }) { Text("+") }
+                    OutlinedButton(onClick = { count = 0 }) { Text("صفر") }
+                }
+            }
+            else -> {
+                Column(
+                    Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(16.dp)
+                ) {
+                    Text(
+                        "تم تشغيل التطبيق الفرعي محلياً. أضف له وظائف إضافية من قالب أو أمر كاسبر.",
+                        color = Color.White
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CasperTemplates(
+    modifier: Modifier = Modifier,
+    miniApps: List<com.casper.app.data.MiniAppEntity>,
+    onCreateMiniApp: (String, String) -> Boolean,
+    onDeleteMiniApp: (String) -> Unit,
+    onUseTemplate: (String) -> Unit
+) {
     val templates = listOf(
         AppTemplate(
             "قائمة مهام",
@@ -578,7 +797,25 @@ private fun CasperTemplates(modifier: Modifier = Modifier, onUseTemplate: (Strin
             "لعبة أسئلة",
             "لعبة أسئلة محلية مع نقاط وجولات.",
             "أنشئ قالباً أصلياً للعبة أسئلة Android باستخدام Kotlin وJetpack Compose. اجعل اللعب محلياً، مع نقاط وجولات وإعادة بدء، واشرح الملفات وطريقة التشغيل."
+        ),
+        AppTemplate(
+            "إيميل وويب",
+            "تكامل بموافقات المستخدم لفتح الإيميل والمواقع.",
+            "أنشئ قالباً أصلياً يربط زرًا بمخطط mailto وعنوان موقع HTTPS عبر Intent، ويتطلب موافقة Android ولا يرسل بيانات دون تأكيد."
+        ),
+        AppTemplate(
+            "ربط إضافة",
+            "مميّز قابل للتوسعة دون نسخ تطبيقات الغير.",
+            "أنشئ واجهة إضافة أصلية Android بمعمارية Plugin، حيث يعرّف كل مميز اسمًا وإذنًا وحالة تشغيل ويستقبل إخراج النص أو الصورة بوضوح."
         )
+        var openedMiniApp by remember { mutableStateOf<com.casper.app.data.MiniAppEntity?>(null) }
+        if (openedMiniApp != null) {
+            MiniAppPreview(
+                miniApp = openedMiniApp!!,
+                onClose = { openedMiniApp = null }
+            )
+            return
+        }
     )
     LazyColumn(
         modifier.fillMaxWidth(),
@@ -587,6 +824,40 @@ private fun CasperTemplates(modifier: Modifier = Modifier, onUseTemplate: (Strin
         item {
             Text("قوالب أصلية", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text("اختر فكرة ليكتب كاسبر نقطة بداية قابلة للتطوير. يلزم الاتصال بالخادم لتوليد الشيفرة.", color = Color.LightGray, fontSize = 13.sp)
+        }
+        item {
+            Text("تطبيقات فرعية مدمجة", color = Cyan, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("تُنشأ داخل Casper وتخزن محلياً دون APK منفصل.", color = Color.LightGray, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    onCreateMiniApp("مفكرة محلية", "مفكرة")
+                }) { Text("مفكرة") }
+                OutlinedButton(onClick = {
+                    onCreateMiniApp("قائمة مهام", "مهام")
+                }) { Text("مهام") }
+                OutlinedButton(onClick = {
+                    onCreateMiniApp("عداد تمرين", "عداد")
+                }) { Text("عداد") }
+            }
+        }
+        items(miniApps, key = { it.id }) { miniApp ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text(miniApp.name, color = Cyan, fontWeight = FontWeight.Bold)
+                    Text("نوع: ${miniApp.kind}", color = Color.LightGray, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { openedMiniApp = miniApp }) {
+                            Text("فتح")
+                        }
+                        OutlinedButton(onClick = { onUseTemplate("أظهر واجهة بسيطة وتفاصيل تشغيل لتطبيق فرعي من نوع ${miniApp.kind} باسم ${miniApp.name}.") }) {
+                            Text("توجيه كاسبر")
+                        }
+                        OutlinedButton(onClick = { onDeleteMiniApp(miniApp.id) }) {
+                            Text("حذف")
+                        }
+                    }
+                }
+            }
         }
         items(templates, key = { it.title }) { template ->
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {

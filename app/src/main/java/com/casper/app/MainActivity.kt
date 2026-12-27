@@ -6,6 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.lifecycle.ViewModelProvider
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.casper.app.ui.CasperApp
@@ -31,7 +42,48 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             CasperTheme {
-                CasperApp(vm)
+                var unlocked by remember { mutableStateOf(!vm.hasAppPin) }
+                var pin by remember { mutableStateOf("") }
+                var error by remember { mutableStateOf("") }
+                if (unlocked) {
+                    CasperApp(vm)
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = Color(0xFF101827)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("كاسبر مقفل", color = Color.White, fontSize = 24.sp)
+                            Spacer(Modifier.height(16.dp))
+                            OutlinedTextField(
+                                value = pin,
+                                onValueChange = { pin = it.filter(Char::isDigit).take(12) },
+                                label = { Text("رمز PIN") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Button(onClick = {
+                                if (vm.verifyAppPin(pin)) {
+                                    unlocked = true
+                                    pin = ""
+                                    error = ""
+                                } else {
+                                    error = "رمز PIN غير صحيح."
+                                }
+                            }) { Text("فتح") }
+                            if (error.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(error, color = Color(0xFFFFB4B4), fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

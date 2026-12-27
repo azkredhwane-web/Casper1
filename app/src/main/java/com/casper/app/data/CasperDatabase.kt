@@ -31,6 +31,15 @@ data class SavedMemoryEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "mini_apps")
+data class MiniAppEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val kind: String,
+    val config: String = "{}",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 @Dao
 interface CasperDao {
     @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId ORDER BY id")
@@ -59,11 +68,20 @@ interface CasperDao {
 
     @Query("DELETE FROM saved_memories WHERE fact = :fact")
     suspend fun deleteMemory(fact: String)
+
+    @Query("SELECT * FROM mini_apps ORDER BY createdAt DESC")
+    suspend fun getMiniApps(): List<MiniAppEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMiniApp(app: MiniAppEntity)
+
+    @Query("DELETE FROM mini_apps WHERE id = :id")
+    suspend fun deleteMiniApp(id: String)
 }
 
 @Database(
-    entities = [ChatMessageEntity::class, SavedMemoryEntity::class],
-    version = 2,
+    entities = [ChatMessageEntity::class, SavedMemoryEntity::class, MiniAppEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class CasperDatabase : RoomDatabase() {
@@ -75,10 +93,20 @@ abstract class CasperDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE chat_messages ADD COLUMN imagePath TEXT")
             }
         }
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS mini_apps (" +
+                        "id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, " +
+                        "config TEXT NOT NULL, createdAt INTEGER NOT NULL)"
+                )
+            }
+        }
 
         fun create(context: Context): CasperDatabase =
             Room.databaseBuilder(context, CasperDatabase::class.java, "casper.db")
                 .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_2_3)
                 .build()
     }
 }
