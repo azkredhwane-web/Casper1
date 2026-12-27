@@ -1,17 +1,37 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/casper_widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="horizontal" android:gravity="center_vertical"
-    android:padding="12dp" android:background="#1D2A3D">
-    <ImageView android:layout_width="48dp" android:layout_height="48dp"
-        android:src="@drawable/ic_casper_widget" android:contentDescription="CASPER"/>
-    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-        android:layout_weight="1" android:orientation="vertical" android:paddingStart="12dp">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="CASPER" android:textColor="#53D7F5" android:textStyle="bold" android:textSize="16sp"/>
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="مساعدك الشخصي" android:textColor="#FFFFFF" android:textSize="12sp"/>
+    android:id="@+id/casper_widget_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="10dp"
+    android:background="#1D2A3D">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <ImageView android:layout_width="36dp" android:layout_height="36dp"
+            android:src="@drawable/ic_casper_widget" android:contentDescription="CASPER"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:orientation="vertical" android:paddingStart="9dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="CASPER" android:textColor="#53D7F5" android:textStyle="bold" android:textSize="15sp"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="مساعدك الشخصي" android:textColor="#FFFFFF" android:textSize="11sp"/>
+        </LinearLayout>
+        <TextView android:id="@+id/casper_widget_open" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="فتح" android:textColor="#101827"
+            android:textStyle="bold" android:paddingHorizontal="14dp" android:paddingVertical="8dp"
+            android:background="#53D7F5"/>
     </LinearLayout>
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="فتح" android:textColor="#101827" android:textStyle="bold"
-        android:paddingHorizontal="16dp" android:paddingVertical="10dp" android:background="#53D7F5"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center" android:layout_marginTop="8dp">
+        <TextView android:id="@+id/casper_widget_chat" android:layout_width="0dp"
+            android:layout_height="36dp" android:layout_weight="1" android:gravity="center"
+            android:text="دردشة" android:textColor="#53D7F5" android:textStyle="bold"
+            android:background="#101827"/>
+        <TextView android:id="@+id/casper_widget_search" android:layout_width="0dp"
+            android:layout_height="36dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:gravity="center" android:text="بحث" android:textColor="#53D7F5"
+            android:textStyle="bold" android:background="#101827"/>
+        <TextView android:id="@+id/casper_widget_space" android:layout_width="0dp"
+            android:layout_height="36dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:gravity="center" android:text="مساحتي" android:textColor="#53D7F5"
+            android:textStyle="bold" android:background="#101827"/>
+    </LinearLayout>
 </LinearLayout>
