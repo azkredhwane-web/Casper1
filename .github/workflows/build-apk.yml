@@ -7,7 +7,7 @@ on:
         required: false
         type: string
   push:
-    branches: [ main, master ]
+    branches: [ main, master, local-first-v1 ]
 permissions:
   contents: write
   actions: read
