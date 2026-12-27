@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.casper.app.data.ChatMessage
+import com.casper.app.search.CasperSearchActivity
 import com.casper.app.service.CasperOverlayService
 import java.io.File
 import java.time.LocalDateTime
@@ -75,6 +76,9 @@ fun CasperApp(vm: CasperViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("CASPER", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                TextButton(onClick = { context.startActivity(Intent(context, CasperSearchActivity::class.java)) }) {
+                    Text("بحث", color = Cyan)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
                         showDreams = !showDreams
