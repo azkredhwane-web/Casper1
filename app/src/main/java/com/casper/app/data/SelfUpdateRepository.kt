@@ -11,6 +11,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 class SelfUpdateRepository(private val context: Context) {
+    private val workspace = com.casper.app.workspace.CasperWorkspace(context)
     private val json = Json { ignoreUnknownKeys = true }
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -52,6 +53,11 @@ class SelfUpdateRepository(private val context: Context) {
             response.body?.byteStream()?.use { input ->
                 apk.outputStream().use { output -> input.copyTo(output) }
             } ?: error("APK download returned an empty response")
+        }
+        // Keep an archival copy in app-private storage; installation still uses FileProvider cache.
+        runCatching {
+            val archive = File(workspace.directory(com.casper.app.workspace.WorkspaceArea.UPDATES), asset.name)
+            apk.copyTo(archive, overwrite = true)
         }
         return FileProvider.getUriForFile(
             context,
