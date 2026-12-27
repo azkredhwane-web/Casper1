@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
@@ -21,13 +22,19 @@ class CasperOverlayService : Service() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         icon = TextView(this).apply {
-            text = "C"
-            textSize = 19f
+            text = "🤖"
+            textSize = 27f
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#087BAF"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#B9F2FF"), Color.parseColor("#087BAF"), Color.parseColor("#10243B"))
+            ).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(2, Color.parseColor("#75DFFF"))
+            }
             gravity = Gravity.CENTER
             elevation = 12f
-            setPadding(28, 18, 28, 18)
+            setPadding(12, 10, 12, 10)
             setOnClickListener {
                 startActivity(
                     Intent(this@CasperOverlayService, MainActivity::class.java).apply {
