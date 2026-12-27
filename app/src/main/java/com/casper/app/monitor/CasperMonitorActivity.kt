@@ -52,6 +52,7 @@ private fun MonitorScreen(onOpenBuild: (String) -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var lastCheck by remember { mutableStateOf("لم يبدأ الفحص") }
+    var crashLog by remember { mutableStateOf(CasperErrorLogger.read(context)) }
     val workspace = remember { CasperWorkspace(context) }
     val modelFiles = remember(refreshKey) { workspace.list(WorkspaceArea.MODELS).filter { it.extension.equals("gguf", true) } }
     val used = remember(refreshKey) { workspace.usedBytes() }
@@ -60,6 +61,7 @@ private fun MonitorScreen(onOpenBuild: (String) -> Unit) {
     LaunchedEffect(refreshKey) {
         loading = true
         build = withContext(Dispatchers.IO) { fetchLatestBuild() }
+        crashLog = withContext(Dispatchers.IO) { CasperErrorLogger.read(context) }
         lastCheck = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         loading = false
     }
@@ -90,6 +92,17 @@ private fun MonitorScreen(onOpenBuild: (String) -> Unit) {
             }
             item { MonitorCard("مساحة التخزين", "المستخدم: ${formatSize(used)}", "المتاح: ${formatSize(free)}\nملفات النموذج: ${modelFiles.size}") }
             item { MonitorCard("طريقة العمل", "المحادثة محلية", "الإنترنت يُستخدم للبحث والتحديثات وتنزيل النماذج. لا تُرسل المحادثات إلى خادم الدردشة.") }
+            item {
+                MonitorCard(
+                    "أخطاء التطبيق على هذا الهاتف",
+                    if (crashLog.contains("لا توجد أخطاء")) "لا توجد أعطال مسجلة" else "يوجد سجل تشخيص محلي",
+                    crashLog.takeLast(6500)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { crashLog = CasperErrorLogger.read(context) }) { Text("تحديث سجل الأخطاء", color = Accent) }
+                    TextButton(onClick = { CasperErrorLogger.clear(context); crashLog = "لا توجد أخطاء مسجلة." }) { Text("مسح السجل", color = Color(0xFFFFB4B4)) }
+                }
+            }
             item { MonitorCard("ملاحظات", "متابعة تلقائية", "يُحدّث CASPER حالة البناء كل دقيقة عند فتح هذه الشاشة. إذا لم يتوفر الإنترنت، ستظهر رسالة خطأ بدلاً من حالة قديمة.") }
         }
     }
