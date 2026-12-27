@@ -22,10 +22,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -53,6 +55,7 @@ fun CasperApp(vm: CasperViewModel) {
     var showDreams by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
     var showGames by remember { mutableStateOf(false) }
+    var showTemplates by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Row(
@@ -66,6 +69,7 @@ fun CasperApp(vm: CasperViewModel) {
                         showDreams = !showDreams
                         showTools = false
                         showGames = false
+                        showTemplates = false
                     }) {
                         Text(if (showDreams) "المحادثة" else "أحلامي", color = Cyan)
                     }
@@ -73,6 +77,7 @@ fun CasperApp(vm: CasperViewModel) {
                         showTools = !showTools
                         showDreams = false
                         showGames = false
+                        showTemplates = false
                     }) {
                         Text(if (showTools) "المحادثة" else "أدوات", color = Cyan)
                     }
@@ -80,8 +85,17 @@ fun CasperApp(vm: CasperViewModel) {
                         showGames = !showGames
                         showDreams = false
                         showTools = false
+                        showTemplates = false
                     }) {
                         Text(if (showGames) "المحادثة" else "ألعاب", color = Cyan)
+                    }
+                    TextButton(onClick = {
+                        showTemplates = !showTemplates
+                        showDreams = false
+                        showTools = false
+                        showGames = false
+                    }) {
+                        Text(if (showTemplates) "المحادثة" else "قوالب", color = Cyan)
                     }
                     AssistChip(onClick = {}, label = { Text(state.mode) })
                 }
@@ -125,6 +139,14 @@ fun CasperApp(vm: CasperViewModel) {
                 )
             } else if (showGames) {
                 CasperGames(Modifier.weight(1f))
+            } else if (showTemplates) {
+                CasperTemplates(
+                    modifier = Modifier.weight(1f),
+                    onUseTemplate = { prompt ->
+                        showTemplates = false
+                        vm.send(prompt)
+                    }
+                )
             } else {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = false, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.messages, key = { it.id }) {
@@ -344,6 +366,54 @@ private fun CasperGames(modifier: Modifier = Modifier) {
     }
 }
 
+private data class AppTemplate(val title: String, val description: String, val prompt: String)
+
+@Composable
+private fun CasperTemplates(modifier: Modifier = Modifier, onUseTemplate: (String) -> Unit) {
+    val templates = listOf(
+        AppTemplate(
+            "قائمة مهام",
+            "تطبيق Compose أصلي مع حفظ محلي للمهام.",
+            "أنشئ قالباً أصلياً لتطبيق Android لإدارة المهام باستخدام Kotlin وJetpack Compose وRoom. اذكر هيكل الملفات، الكود الأساسي، طريقة التشغيل، والاختبارات. لا تقلد واجهة تطبيق مملوك."
+        ),
+        AppTemplate(
+            "متابعة المصروفات",
+            "إضافة المصروفات وتصنيفها وعرض ملخص شهري.",
+            "أنشئ قالباً أصلياً لتطبيق Android لتسجيل المصروفات الشخصية باستخدام Kotlin وJetpack Compose وRoom. اذكر هيكل الملفات، نموذج البيانات، الشاشات، الكود الأساسي، وطريقة التشغيل."
+        ),
+        AppTemplate(
+            "دفتر ملاحظات",
+            "ملاحظات محلية مع بحث وتصنيفات.",
+            "أنشئ قالباً أصلياً لدفتر ملاحظات Android يعمل دون اتصال باستخدام Kotlin وJetpack Compose وRoom. أضف البحث والتصنيفات وشرح هيكل الملفات وطريقة التشغيل."
+        ),
+        AppTemplate(
+            "لعبة أسئلة",
+            "لعبة أسئلة محلية مع نقاط وجولات.",
+            "أنشئ قالباً أصلياً للعبة أسئلة Android باستخدام Kotlin وJetpack Compose. اجعل اللعب محلياً، مع نقاط وجولات وإعادة بدء، واشرح الملفات وطريقة التشغيل."
+        )
+    )
+    LazyColumn(
+        modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Text("قوالب أصلية", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("اختر فكرة ليكتب كاسبر نقطة بداية قابلة للتطوير. يلزم الاتصال بالخادم لتوليد الشيفرة.", color = Color.LightGray, fontSize = 13.sp)
+        }
+        items(templates, key = { it.title }) { template ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Text(template.title, color = Cyan, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(template.description, color = Color.White, fontSize = 13.sp)
+                    TextButton(onClick = { onUseTemplate(template.prompt) }) {
+                        Text("ابدأ القالب", color = Cyan)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun TicTacToeGame(modifier: Modifier = Modifier) {
     val board = remember { mutableStateListOf<Char?>(null, null, null, null, null, null, null, null, null) }
@@ -516,6 +586,7 @@ private fun CasperBotFace(mood: String) {
 }
 @Composable
 private fun MessageBubble(msg: ChatMessage, onSpeak: () -> Unit) {
+    val context = LocalContext.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (msg.fromUser) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier.widthIn(max = 300.dp).background(if (msg.fromUser) Color(0xFF075B80) else Panel,
@@ -524,6 +595,13 @@ private fun MessageBubble(msg: ChatMessage, onSpeak: () -> Unit) {
             if (!msg.fromUser) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("كاسبر", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    IconButton(onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Casper reply", msg.text))
+                        Toast.makeText(context, "نُسخ الرد.", Toast.LENGTH_SHORT).show()
+                    }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "نسخ الرد", tint = Cyan)
+                    }
                     IconButton(onClick = onSpeak, modifier = Modifier.size(36.dp)) {
                         Icon(
                             Icons.Default.VolumeUp,
