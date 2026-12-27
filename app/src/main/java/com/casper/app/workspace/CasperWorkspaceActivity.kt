@@ -3,6 +3,8 @@ package com.casper.app.workspace
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,6 +39,21 @@ private fun WorkspaceScreen(onBack: () -> Unit) {
     var selected by remember { mutableStateOf<WorkspaceArea?>(null) }
     var files by remember { mutableStateOf(emptyList<File>()) }
     var refresh by remember { mutableIntStateOf(0) }
+    var importStatus by remember { mutableStateOf("") }
+    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val name = uri.lastPathSegment?.substringAfterLast('/') ?: "model.gguf"
+                val input = context.contentResolver.openInputStream(uri) ?: error("تعذر قراءة الملف.")
+                val saved = workspace.importModel(name, input)
+                importStatus = "تم استيراد النموذج: ${saved.name}"
+                if (selected == WorkspaceArea.MODELS) files = workspace.list(WorkspaceArea.MODELS)
+                refresh++
+            } catch (e: Exception) {
+                importStatus = e.message ?: "فشل استيراد النموذج."
+            }
+        }
+    }
 
     val labels = mapOf(
         WorkspaceArea.MODELS to "نماذج الذكاء الاصطناعي",
@@ -69,6 +86,9 @@ private fun WorkspaceScreen(onBack: () -> Unit) {
                 Text(workspace.rootDirectory().absolutePath, color = Color.Gray, fontSize = 9.sp)
             }
         }
+        if (importStatus.isNotBlank()) {
+            Text(importStatus, color = WorkspaceAccent, fontSize = 12.sp)
+        }
         if (selected == null) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(WorkspaceArea.values().toList()) { area ->
@@ -93,6 +113,11 @@ private fun WorkspaceScreen(onBack: () -> Unit) {
             }
         } else {
             Text(labels[selected].orEmpty(), color = WorkspaceAccent, fontWeight = FontWeight.Bold)
+            if (selected == WorkspaceArea.MODELS) {
+                Button(onClick = { modelPicker.launch(arrayOf("*/*")) }) {
+                    Text("استيراد نموذج GGUF من الهاتف")
+                }
+            }
             key(refresh) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     items(files, key = { it.absolutePath }) { file ->
