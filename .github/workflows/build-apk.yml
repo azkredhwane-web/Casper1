@@ -33,18 +33,27 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
+      - name: Prepare stable release signing key
         env:
+          CASPER_KEYSTORE_BASE64: ${{ secrets.CASPER_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$CASPER_KEYSTORE_BASE64" || { echo "Missing CASPER_KEYSTORE_BASE64 GitHub secret"; exit 1; }
+          echo "$CASPER_KEYSTORE_BASE64" | base64 --decode > app/casper-release.jks
+      - name: Build signed release APK
+        env:
+          CASPER_STORE_PASSWORD: ${{ secrets.CASPER_STORE_PASSWORD }}
+          CASPER_KEY_ALIAS: ${{ secrets.CASPER_KEY_ALIAS }}
+          CASPER_KEY_PASSWORD: ${{ secrets.CASPER_KEY_PASSWORD }}
           CASPER_API_BASE: ${{ github.event.inputs.api_base || vars.CASPER_API_BASE || 'http://10.0.2.2:8000/' }}
         run: |
           gradle wrapper --gradle-version 8.9
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest assembleDebug "-PCASPER_API_BASE=$CASPER_API_BASE"
+          test -n "$CASPER_STORE_PASSWORD" && test -n "$CASPER_KEY_ALIAS" && test -n "$CASPER_KEY_PASSWORD"\n          ./gradlew --no-daemon testDebugUnitTest assembleRelease "-PCASPER_API_BASE=$CASPER_API_BASE"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: casper-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/app-release.apk
           retention-days: 14
       - name: Publish self-update release
         env:
@@ -52,5 +61,5 @@ jobs:
         run: |
           gh release create "casper-build-${GITHUB_RUN_NUMBER}" app/build/outputs/apk/debug/app-debug.apk \
             --title "Casper build ${GITHUB_RUN_NUMBER}" \
-            --notes "Debug APK with local llama.cpp inference." \
+            --notes "Signed release APK with stable CASPER release key and local llama.cpp inference." \
             --prerelease --repo "${GITHUB_REPOSITORY}"
