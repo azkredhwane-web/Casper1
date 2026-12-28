@@ -15,7 +15,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    defaultConfig {
+    defaultConfig {\n        ndk { abiFilters += listOf("arm64-v8a") }\n        externalNativeBuild { cmake { cppFlags += listOf("-std=c++17", "-O3") } }
         applicationId = "com.casper.app"
         minSdk = 26
         targetSdk = 35
@@ -28,7 +28,7 @@ android {
         )
         buildConfigField("String", "APP_API_TOKEN", "\"\"")
     }
-    kotlinOptions {
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }\n    kotlinOptions {
         jvmTarget = "17"
     }
     buildFeatures { compose = true; buildConfig = true }
