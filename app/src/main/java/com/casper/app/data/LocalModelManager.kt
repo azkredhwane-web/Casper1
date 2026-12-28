@@ -21,7 +21,7 @@ class LocalModelManager(context: Context) {
     fun installedModels(): List<File> =
         directory.listFiles { file -> file.isFile && file.extension.equals("gguf", true) }
             ?.filter(::isValidGguf)
-            ?.sortedBy { it.name }
+            ?.sortedBy { file -> if (file.name.startsWith("Jais-3-", true)) 0 else 1 }
             .orEmpty()
 
     fun availableBytes(): Long = directory.usableSpace
