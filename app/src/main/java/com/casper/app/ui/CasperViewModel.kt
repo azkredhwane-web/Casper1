@@ -82,6 +82,8 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private var repo = createRepository()
     val serverUrl: String
         get() = connectionPrefs.getString("server_url", BuildConfig.DEFAULT_API_BASE).orEmpty()
+    private val cloudEnabled: Boolean
+        get() = connectionPrefs.getBoolean("cloud_enabled", true)
     val appToken: String
         get() = connectionPrefs.getString("app_token", BuildConfig.APP_API_TOKEN).orEmpty()
     private val session = prefs.getString("conversation_id", null) ?: UUID.randomUUID().toString().also {
@@ -329,6 +331,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         connectionPrefs.edit()
             .putString("server_url", normalizedUrl)
             .putString("app_token", appToken.trim())
+            .putBoolean("cloud_enabled", true)
             .apply()
         repo = createRepository()
         return true
@@ -511,8 +514,22 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         getApplication<Application>().startActivity(intent)
     }
 
+    fun disconnectCloud() {
+        connectionPrefs.edit().putBoolean("cloud_enabled", false).apply()
+        repo = createRepository()
+        _state.value = _state.value.copy(mode = "محلي")
+    }
+
+    fun reconnectCloud(): Boolean {
+        if (serverUrl.isBlank()) return false
+        connectionPrefs.edit().putBoolean("cloud_enabled", true).apply()
+        repo = createRepository()
+        _state.value = _state.value.copy(mode = "هجين")
+        return true
+    }
+
     private fun createRepository() = ChatRepository(
-        baseUrl = serverUrl,
+        baseUrl = if (cloudEnabled) serverUrl else "",
         appToken = appToken,
         deviceId = deviceBindingId,
         localInferenceEngine = localInferenceEngine,
