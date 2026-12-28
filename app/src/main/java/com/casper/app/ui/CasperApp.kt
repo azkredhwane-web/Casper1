@@ -1301,7 +1301,22 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
         animationSpec = tween(260),
         label = "eyes"
     )
-    Box(Modifier.size(174.dp).background(Color(0xFF101722), RoundedCornerShape(42.dp)), contentAlignment = Alignment.Center) {
+    val bob by speakingTransition.animateFloat(
+        initialValue = -2f,
+        targetValue = 2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (speaking) 220 else 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "idle-bob"
+    )
+    Box(
+        Modifier
+            .offset(y = bob.dp)
+            .size(116.dp)
+            .background(Color(0xFF101722), RoundedCornerShape(32.dp)),
+        contentAlignment = Alignment.Center
+    ) {
         if (effect.isNotBlank()) {
             Text(
                 effect,
