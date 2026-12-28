@@ -53,6 +53,7 @@ data class CasperState(
     val personality: String = "فضولي",
     val expression: String = "neutral",
     val speaking: Boolean = false,
+    val speechReady: Boolean = false,
     val avatarPath: String? = null,
     val voiceName: String = "افتراضي",
     val voiceProfile: String = "ثنائي",
@@ -114,9 +115,19 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     init {
         textToSpeech = TextToSpeech(app) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val languageResult = textToSpeech?.setLanguage(Locale("ar"))
+                var languageResult = textToSpeech?.setLanguage(Locale.forLanguageTag("ar"))
+                    ?: TextToSpeech.LANG_NOT_SUPPORTED
+                if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
+                    languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    languageResult = textToSpeech?.setLanguage(Locale("ar", "SA"))
+                        ?: TextToSpeech.LANG_NOT_SUPPORTED
+                }
                 speechReady = languageResult != TextToSpeech.LANG_MISSING_DATA &&
                     languageResult != TextToSpeech.LANG_NOT_SUPPORTED
+                _state.value = _state.value.copy(speechReady = speechReady)
+            } else {
+                speechReady = false
+                _state.value = _state.value.copy(speechReady = false)
             }
         }
         textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
