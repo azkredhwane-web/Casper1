@@ -25,6 +25,10 @@ import com.casper.app.data.DeviceIdentity
 import com.casper.app.data.SavedMemoryEntity
 import com.casper.app.data.SelfUpdateRepository
 import com.casper.app.data.MiniAppEntity
+import com.casper.app.search.CasperSearchRepository
+import com.casper.app.search.CasperSearchResult
+import com.casper.app.workspace.CasperWorkspace
+import com.casper.app.workspace.WorkspaceArea
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +40,8 @@ import java.util.Locale
 import java.util.UUID
 import java.security.MessageDigest
 import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 private const val WELCOME_MESSAGE = "أهلاً! أنا كاسبر. ما الذي يشغل بالك اليوم؟"
 
@@ -66,10 +72,14 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val memory = mutableListOf<String>()
     private var speechReady = false
     private var textToSpeech: TextToSpeech? = null
-    private val localModelManager = LocalModelManager(app)
-    private val localInferenceEngine = LocalInferenceEngine()
-    private var repo = createRepository()
     private val selfUpdater = SelfUpdateRepository(app)
+    private val workspace = CasperWorkspace(app)
+    private val localModelManager = LocalModelManager(app)
+    private val webSearch = CasperSearchRepository(app)
+    private val localInferenceEngine = LocalInferenceEngine()
+    // Initialize the repository only after its local engine and model manager exist.
+    // Previously repo was created first, permanently capturing a null inference engine.
+    private var repo = createRepository()
     val serverUrl: String
         get() = connectionPrefs.getString("server_url", BuildConfig.DEFAULT_API_BASE).orEmpty()
     val appToken: String
@@ -134,6 +144,28 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
 
     fun send(text: String) {
         val clean = text.trim()
+        when {
+            clean.startsWith("احفظ الأمر:") -> {
+                val command = clean.removePrefix("احفظ الأمر:").trim()
+                if (command.isNotBlank()) {
+                    runCatching { workspace.saveCommand("command_${System.currentTimeMillis()}", command) }
+                    _state.value = _state.value.copy(messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(), "حفظت الأمر في مساحة كاسبر المحلية.", false, "local"
+                    ))
+                }
+                return
+            }
+            clean.startsWith("احفظ معرفة:") -> {
+                val note = clean.removePrefix("احفظ معرفة:").trim()
+                if (note.isNotBlank()) {
+                    runCatching { workspace.saveKnowledge("knowledge_${System.currentTimeMillis()}", note) }
+                    _state.value = _state.value.copy(messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(), "حفظت المعلومة في مساحة المعرفة المحلية.", false, "local"
+                    ))
+                }
+                return
+            }
+        }
         val hasFemale = clean.contains("أنثى") || clean.contains("أنثوية") || clean.contains("امرأة")
         val hasMale = clean.contains("ذكر") || clean.contains("رجولة") || clean.contains("رجل")
         if (hasFemale || hasMale || clean.contains("ثنائي")) {
@@ -504,8 +536,19 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     fromUser = true,
                     imagePath = image?.second
                 ))
+                // Search the live web only when the user explicitly asks for current information.
+                val wantsSearch = image == null && shouldSearchWeb(text)
+                val webResults = if (wantsSearch) runCatching {
+                    webSearch.search(extractSearchQuery(text))
+                }.getOrElse { emptyList() } else emptyList()
+                val promptForAssistant = if (webResults.isNotEmpty()) {
+                    text + "\n\nنتائج بحث حديثة من الإنترنت (استخدمها للإجابة، ولا تضف حقائق غير موجودة فيها):\n" +
+                        webResults.take(8).joinToString("\n") { item ->
+                            "- ${item.title}: ${item.snippet} (المصدر: ${item.url})"
+                        }
+                } else text
                 val result = repo.answer(
-                    text,
+                    promptForAssistant,
                     session,
                     memory.toList(),
                     history,
@@ -513,12 +556,56 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     taskMode,
                     personalityPrompt(initialPersonality)
                 )
+                val finalReply = buildString {
+                    append(result.reply)
+                    if (wantsSearch && webResults.isEmpty()) {
+                        append("\n\nلم أتمكن من جلب نتائج الإنترنت الآن. تحقق من الاتصال وحاول مجدداً.")
+                    } else if (webResults.isNotEmpty()) {
+                        append("\n\nالمصادر التي عُثر عليها:")
+                        webResults.take(5).forEachIndexed { index, item ->
+                            append("\n${index + 1}. ${item.title}\n${item.url}")
+                        }
+                    }
+                }
                 dao.insertMessage(ChatMessageEntity(
                     conversationId = session,
-                    text = result.reply,
+                    text = finalReply,
                     fromUser = false,
-                    source = result.source
+                    source = if (webResults.isNotEmpty()) "web+${result.source}" else result.source
                 ))
+                // Keep a rolling local transcript backup in CASPER Workspace.
+                runCatching {
+                    val snapshot = JSONArray()
+                    (history + listOf(
+                        ChatTurn("user", text),
+                        ChatTurn("assistant", result.reply)
+                    )).takeLast(40).forEach { turn ->
+                        snapshot.put(JSONObject().put("role", turn.role).put("text", turn.content))
+                    }
+                    workspace.store(
+                        WorkspaceArea.BACKUPS,
+                        "conversation_latest.json",
+                        JSONObject()
+                            .put("conversation_id", session)
+                            .put("saved_at", System.currentTimeMillis())
+                            .put("turns", snapshot)
+                            .toString(2).toByteArray(Charsets.UTF_8)
+                    )
+                }.onFailure { Log.w("CasperWorkspace", "Could not save conversation backup", it) }
+
+                // Archive code/build outputs as immutable local revisions.
+                if (taskMode.contains("code", ignoreCase = true) ||
+                    taskMode.contains("build", ignoreCase = true) ||
+                    text.contains("اكتب كود", ignoreCase = true) ||
+                    text.contains("أنشئ كود", ignoreCase = true)) {
+                    runCatching {
+                        workspace.saveRevision(
+                            "assistant_output.txt",
+                            result.reply.toByteArray(Charsets.UTF_8),
+                            "طلب: ${text.take(300)}"
+                        )
+                    }.onFailure { Log.w("CasperWorkspace", "Could not archive code output", it) }
+                }
                 _state.value = _state.value.copy(
                     busy = false,
                     mood = result.mood,
@@ -530,19 +617,50 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     mode = if (result.source == "cloud") "متصل" else "محلي"
                 )
             } catch (exception: Exception) {
-                Log.e("CasperViewModel", "Image analysis failed", exception)
-                _state.value = _state.value.copy(
-                    messages = _state.value.messages + ChatMessage(
-                        System.currentTimeMillis(),
-                        if (imageUri != null || capturedBitmap != null) "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات نموذج الصور."
-                        else "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين.",
-                        false,
-                        "local"
-                    ),
-                    busy = false
-                )
+                Log.e("CasperViewModel", "Chat submission failed", exception)
+                val errorReply = if (imageUri != null || capturedBitmap != null) {
+                    "تعذّر تحليل الصورة. يمكنك إرسال رسالة نصية، أو مراجعة سجل الأخطاء من أدوات كاسبر."
+                } else {
+                    "تعذّر إكمال الرد بسبب خطأ داخلي: ${exception.localizedMessage ?: exception.javaClass.simpleName}. لم تُحذف رسالتك؛ افتح سجل الأخطاء من أدوات كاسبر."
+                }
+                // Persist the failure reply: the Room message observer replaces transient UI state.
+                runCatching {
+                    dao.insertMessage(
+                        ChatMessageEntity(
+                            conversationId = session,
+                            text = errorReply,
+                            fromUser = false,
+                            source = "error"
+                        )
+                    )
+                }.onFailure { dbError ->
+                    Log.e("CasperViewModel", "Could not persist chat error", dbError)
+                    _state.value = _state.value.copy(
+                        messages = _state.value.messages + ChatMessage(
+                            System.currentTimeMillis(), errorReply, false, "error"
+                        )
+                    )
+                }
+                _state.value = _state.value.copy(busy = false)
             }
         }
+    }
+
+    private fun shouldSearchWeb(text: String): Boolean {
+        val value = text.trim().lowercase(Locale("ar"))
+        val cues = listOf(
+            "ابحث", "بحث في الإنترنت", "ابحث في الانترنت", "على الإنترنت", "على الانترنت",
+            "آخر الأخبار", "اخر الاخبار", "اليوم", "حالياً", "حاليا", "最新", "آخر تحديث",
+            "اخر تحديث", "سعر اليوم", "ما الجديد", "مصادر", "مواقع"
+        )
+        return cues.any { value.contains(it) }
+    }
+
+    private fun extractSearchQuery(text: String): String {
+        return text.trim()
+            .removePrefix("ابحث عن").removePrefix("ابحث لي عن")
+            .removePrefix("ابحث في الإنترنت عن").removePrefix("ابحث في الانترنت عن")
+            .trim().ifBlank { text.trim() }
     }
 
     private fun prepareImage(uri: Uri): Pair<String, String> {
