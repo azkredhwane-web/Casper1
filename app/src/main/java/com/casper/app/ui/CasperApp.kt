@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -1340,9 +1341,32 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
         label = "mouth"
     )
     val eyeScale by animateFloatAsState(
-        targetValue = if (expression == "thinking") 0.72f else 1f,
+        targetValue = when (expression) {
+            "thinking", "dizzy" -> 0.72f
+            "surprised" -> 1.16f
+            else -> 1f
+        },
         animationSpec = tween(260),
         label = "eyes"
+    )
+    val reactionRotation by animateFloatAsState(
+        targetValue = when (effect) {
+            "🔨", "💥" -> -9f
+            "😂", "😠", "😵" -> 7f
+            else -> 0f
+        },
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "reaction-rotation"
+    )
+    val reactionScale by animateFloatAsState(
+        targetValue = if (effect in listOf("🔨", "💥", "🎁💗", "🥚")) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "reaction-scale"
+    )
+    val effectScale by animateFloatAsState(
+        targetValue = if (effect.isBlank()) 0.65f else 1.12f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium),
+        label = "effect-scale"
     )
     val bob by speakingTransition.animateFloat(
         initialValue = -2f,
@@ -1356,6 +1380,11 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
     Box(
         Modifier
             .offset(y = bob.dp)
+            .graphicsLayer {
+                rotationZ = reactionRotation
+                scaleX = reactionScale
+                scaleY = reactionScale
+            }
             .size(116.dp)
             .pointerInput(Unit) {
                 detectTapGestures { tap ->
@@ -1371,7 +1400,12 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
             Text(
                 effect,
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                fontSize = 30.sp
+                fontSize = 30.sp,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = effectScale
+                    scaleY = effectScale
+                    rotationZ = reactionRotation * 1.5f
+                }
             )
         }
         avatarPath?.let { path ->
