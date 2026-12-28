@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.ContentCopy
@@ -103,10 +104,10 @@ fun CasperApp(vm: CasperViewModel) {
             voiceStatus = "اسمح باستخدام الميكروفون لتفعيل الإدخال الصوتي."
         }
     }
-    LaunchedEffect(state.messages.size, autoSpeak) {
+    LaunchedEffect(state.messages.size, state.busy, autoSpeak) {
         if (autoSpeak && state.messages.isNotEmpty() && !state.busy) {
             val latest = state.messages.last()
-            if (!latest.fromUser && latest.id != -1L) vm.speak(latest.text)
+            if (!latest.fromUser && latest.text != WELCOME_MESSAGE) vm.speak(latest.text)
         }
     }
     if (showReactions) {
@@ -321,7 +322,7 @@ fun CasperApp(vm: CasperViewModel) {
                     },
                     enabled = !state.busy
                 ) {
-                    Icon(androidx.compose.material.icons.Icons.Default.Mic, contentDescription = "تحدث إلى كاسبر", tint = Cyan)
+                    Icon(Icons.Default.Mic, contentDescription = "تحدث إلى كاسبر", tint = Cyan)
                 }
                 IconButton(onClick = { vm.send(input); input = ""; voiceStatus = "" }, enabled = !state.busy && input.isNotBlank()) {
                     Icon(Icons.Default.Send, contentDescription = "إرسال", tint = Cyan)
