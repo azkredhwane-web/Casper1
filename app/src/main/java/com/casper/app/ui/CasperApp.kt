@@ -107,7 +107,7 @@ fun CasperApp(vm: CasperViewModel) {
     LaunchedEffect(state.messages.size, state.busy, autoSpeak) {
         if (autoSpeak && state.messages.isNotEmpty() && !state.busy) {
             val latest = state.messages.last()
-            if (!latest.fromUser && latest.text != WELCOME_MESSAGE) vm.speak(latest.text)
+            if (!latest.fromUser && latest.id != -1L) vm.speak(latest.text)
         }
     }
     if (showReactions) {
