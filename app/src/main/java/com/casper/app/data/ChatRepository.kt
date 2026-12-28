@@ -31,6 +31,12 @@ class ChatRepository(
         taskMode: String = "chat",
         personality: String = "أنت كاسبر: روبوت رفيق مستقل وذكي وعفوي."
     ): ChatResponse {
+        // Prefer the installed on-device model so a slow/unavailable server does not
+        // add an avoidable network timeout to ordinary text conversations.
+        if (imageData == null && modelProvider()?.isFile == true) {
+            val local = answerLocally(message, conversationId, memory, history, personality)
+            if (local.source == "local-gguf") return local
+        }
         return try {
             val payload = json.encodeToString(ChatRequest(
                 message = message,
@@ -54,9 +60,7 @@ class ChatRepository(
                 val result = json.decodeFromString<ChatResponse>(response.body?.string() ?: error("Empty response"))
                 if (result.source == "local" && imageData == null) {
                     answerLocally(message, conversationId, memory, history, personality)
-                } else {
-                    result
-                }
+                } else result
             }
         } catch (exception: Exception) {
             if (imageData != null) throw exception
@@ -76,25 +80,27 @@ class ChatRepository(
             try {
                 if (localInferenceEngine.load(model)) {
                     val prompt = buildString {
-                        appendLine("### تعليمات الشخصية")
-                        appendLine(personality)
+                        appendLine("<|im_start|>system")
+                        appendLine("$personality أجب بالعربية الواضحة وبأسلوب طبيعي ومباشر. لا تعرض التفكير الداخلي أو خطوات الاستدلال. /no_think")
                         if (memory.isNotEmpty()) {
-                            appendLine("### الذاكرة")
-                            memory.forEach { appendLine("- $it") }
+                            appendLine("معلومات تذكّرها عن المستخدم:")
+                            memory.takeLast(12).forEach { appendLine("- $it") }
                         }
-                        if (history.isNotEmpty()) {
-                            appendLine("### المحادثة السابقة")
-                            history.takeLast(12).forEach { turn ->
-                                appendLine("${turn.role}: ${turn.content}")
-                            }
+                        appendLine("<|im_end|>")
+                        history.takeLast(8).forEach { turn ->
+                            val role = if (turn.role.equals("assistant", true) || turn.role == "كاسبر") "assistant" else "user"
+                            appendLine("<|im_start|>$role")
+                            appendLine(turn.content)
+                            appendLine("<|im_end|>")
                         }
-                        appendLine("### المستخدم")
+                        appendLine("<|im_start|>user")
                         appendLine(message)
-                        append("### كاسبر")
+                        appendLine("<|im_end|>")
+                        append("<|im_start|>assistant")
                     }
-                    val generated = localInferenceEngine.generate(prompt).trim()
+                    val generated = cleanModelOutput(localInferenceEngine.generate(prompt)).trim()
                     if (generated.isNotBlank()) {
-                        return ChatResponse(generated, "local-gguf", conversationId, "مفكر")
+                        return ChatResponse(generated, "local-gguf", conversationId, "محلي")
                     }
                 }
             } catch (_: Exception) {
@@ -102,6 +108,15 @@ class ChatRepository(
             }
         }
         return localBrain.answer(message, conversationId, memory, history)
+    }
+
+    private fun cleanModelOutput(raw: String): String {
+        // Qwen-family models may emit analysis tags even when asked not to.
+        val withoutThink = Regex("(?is)<think>.*?</think>").replace(raw, "")
+        return withoutThink
+            .replace(Regex("(?i)</?\\|im_(?:start|end)\\|>"), "")
+            .replace(Regex("(?m)^\\s*(?:assistant|كاسبر)\\s*[:：]\\s*"), "")
+            .trim()
     }
 
     fun generateImage(prompt: String): String {
