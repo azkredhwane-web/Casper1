@@ -60,7 +60,7 @@ Java_com_casper_app_data_LocalInferenceEngine_nativeGenerate(
     // only handles a limited template set, so use its documented plain-text
     // turn markers and low-reasoning generation prefix for this local chat path.
     const std::string prompt = state->k2Horizon
-        ? "<|ifm|im_start|>user\\n" + rawPrompt + "<|ifm|im_end|><|ifm|im_start|>assistant\\n<ifm|think_faster>\\n"
+        ? "<|ifm|im_start|>user\n" + rawPrompt + "<|ifm|im_end|><|ifm|im_start|>assistant\n<ifm|think_faster>\n"
         : rawPrompt;
 
     const llama_vocab * vocab = llama_model_get_vocab(state->model);
