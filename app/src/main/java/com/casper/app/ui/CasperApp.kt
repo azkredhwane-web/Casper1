@@ -71,8 +71,9 @@ private val Cyan = Color(0xFF53D7F5)
 fun CasperApp(vm: CasperViewModel) {
     val context = LocalContext.current
     val state by vm.state.collectAsState()
+    val voicePrefs = remember(context) { context.getSharedPreferences("casper_voice", Context.MODE_PRIVATE) }
     var input by remember { mutableStateOf("") }
-    var autoSpeak by remember { mutableStateOf(false) }
+    var autoSpeak by remember(voicePrefs) { mutableStateOf(voicePrefs.getBoolean("auto_speak", true)) }
     var voiceStatus by remember { mutableStateOf("") }
     var showDreams by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
@@ -189,8 +190,8 @@ fun CasperApp(vm: CasperViewModel) {
             }
         }
     }
-    LaunchedEffect(state.messages.size, state.busy, autoSpeak) {
-        if (autoSpeak && state.messages.isNotEmpty() && !state.busy) {
+    LaunchedEffect(state.messages.size, state.busy, autoSpeak, state.speechReady) {
+        if (autoSpeak && state.speechReady && state.messages.isNotEmpty() && !state.busy) {
             val latest = state.messages.last()
             if (!latest.fromUser && latest.id != -1L) vm.speak(latest.text)
         }
@@ -489,7 +490,10 @@ fun CasperApp(vm: CasperViewModel) {
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = autoSpeak, onCheckedChange = { autoSpeak = it })
+                Switch(checked = autoSpeak, onCheckedChange = {
+                    autoSpeak = it
+                    voicePrefs.edit().putBoolean("auto_speak", it).apply()
+                })
                 Text("رد صوتي تلقائي", color = Color.LightGray, fontSize = 12.sp)
                 if (voiceStatus.isNotBlank()) {
                     Text(voiceStatus, color = Cyan, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
