@@ -86,6 +86,7 @@ fun CasperApp(vm: CasperViewModel) {
     var lastActivityAt by remember { mutableStateOf(System.currentTimeMillis()) }
     var lastAutonomousAt by remember { mutableStateOf(0L) }
     var autonomousCycle by remember { mutableStateOf(0) }
+    var selfChosenLook by remember { mutableStateOf<String?>(null) }
     var demoExpression by remember { mutableStateOf(state.expression) }
     var demoMood by remember { mutableStateOf(state.mood) }
 
@@ -127,9 +128,9 @@ fun CasperApp(vm: CasperViewModel) {
             avatarEffect = ""
         }
     }
-    LaunchedEffect(appearanceMode, state.mood, state.messages.size, avatarEffect) {
+    LaunchedEffect(appearanceMode, state.mood, state.messages.size, avatarEffect, selfChosenLook) {
         if (appearanceMode == "auto" && currentAppearance != "uploaded") {
-            currentAppearance = when {
+            currentAppearance = selfChosenLook ?: when {
                 avatarEffect == "🌸" || avatarEffect == "🎁💗" || avatarEffect == "✨" -> "flower"
                 avatarEffect == "🍬" -> "candy"
                 avatarEffect == "🔨" || avatarEffect == "💥" -> "comic"
@@ -170,12 +171,13 @@ fun CasperApp(vm: CasperViewModel) {
                 }
                 demoExpression = selfExpression.second
                 avatarEffect = selfExpression.first
-                currentAppearance = when (moment) {
+                selfChosenLook = when (moment) {
                     0 -> "sunny"
                     1 -> "night"
                     2 -> "mint"
                     else -> "flower"
                 }
+                currentAppearance = selfChosenLook!!
                 botBubble = selfExpression.third
             }
         }
@@ -343,6 +345,7 @@ fun CasperApp(vm: CasperViewModel) {
                 CasperBotFace(demoMood, demoExpression, state.speaking, if (currentAppearance == "uploaded") state.avatarPath else null, avatarEffect, currentAppearance) { x, y ->
                     val now = System.currentTimeMillis()
                     lastActivityAt = now
+                    selfChosenLook = null
                     pokeCount = if (now - lastPokeAt < 2200L) pokeCount + 1 else 1
                     lastPokeAt = now
                     val place = when {
@@ -470,7 +473,7 @@ fun CasperApp(vm: CasperViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BasicTextField(
-                    value = input, onValueChange = { input = it; lastActivityAt = System.currentTimeMillis() },
+                    value = input, onValueChange = { input = it; lastActivityAt = System.currentTimeMillis(); selfChosenLook = null },
                     modifier = Modifier.weight(1f).padding(10.dp),
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
                     decorationBox = { inner -> if (input.isEmpty()) Text("اكتب لكاسبر…", color = Color.Gray); inner() }
@@ -498,6 +501,7 @@ fun CasperApp(vm: CasperViewModel) {
                 }
                 IconButton(onClick = {
                     lastActivityAt = System.currentTimeMillis()
+                    selfChosenLook = null
                     val requestedStyle = requestedCasperAppearance(input, currentAppearance)
                     if (requestedStyle != null) {
                         currentAppearance = requestedStyle
