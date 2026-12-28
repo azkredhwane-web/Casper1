@@ -3,12 +3,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <string>
+#include <cstring>
 #include <vector>
 #include "llama.h"
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "CASPER_LLAMA", __VA_ARGS__)
 
-struct CasperModel { llama_model * model = nullptr; };
+struct CasperModel { llama_model * model = nullptr; uint32_t contextSize = 2048; bool k2Horizon = false; };
 
 static std::string fromJString(JNIEnv * env, jstring value) {
     if (!value) return {};
@@ -29,7 +30,7 @@ static bool addToken(llama_batch_ext * batch, llama_token token, llama_pos posit
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_casper_app_data_LocalInferenceEngine_nativeLoadModel(
-        JNIEnv * env, jobject, jstring path, jint) {
+        JNIEnv * env, jobject, jstring path, jint contextSize) {
     const std::string modelPath = fromJString(env, path);
     if (modelPath.empty()) return 0;
     llama_backend_init();
@@ -42,6 +43,9 @@ Java_com_casper_app_data_LocalInferenceEngine_nativeLoadModel(
     }
     auto * state = new CasperModel();
     state->model = model;
+    state->contextSize = static_cast<uint32_t>(std::clamp(contextSize, 512, 8192));
+    const char * chatTemplate = llama_model_chat_template(model, nullptr);
+    state->k2Horizon = chatTemplate && std::strstr(chatTemplate, "<|ifm|im_start|>") != nullptr;
     return reinterpret_cast<jlong>(state);
 }
 
@@ -50,8 +54,14 @@ Java_com_casper_app_data_LocalInferenceEngine_nativeGenerate(
         JNIEnv * env, jobject, jlong handle, jstring promptValue, jint maxTokensValue) {
     auto * state = reinterpret_cast<CasperModel *>(handle);
     if (!state || !state->model) return env->NewStringUTF("لم يتم تحميل النموذج المحلي.");
-    const std::string prompt = fromJString(env, promptValue);
-    if (prompt.empty()) return env->NewStringUTF("");
+    const std::string rawPrompt = fromJString(env, promptValue);
+    if (rawPrompt.empty()) return env->NewStringUTF("");
+    // K2 Horizon/Jais embeds a custom chat template. The llama.cpp C chat helper
+    // only handles a limited template set, so use its documented plain-text
+    // turn markers and low-reasoning generation prefix for this local chat path.
+    const std::string prompt = state->k2Horizon
+        ? "<|ifm|im_start|>user\\n" + rawPrompt + "<|ifm|im_end|><|ifm|im_start|>assistant\\n<ifm|think_faster>\\n"
+        : rawPrompt;
 
     const llama_vocab * vocab = llama_model_get_vocab(state->model);
     const int tokenCapacity = -llama_tokenize(vocab, prompt.c_str(),
@@ -74,7 +84,7 @@ Java_com_casper_app_data_LocalInferenceEngine_nativeGenerate(
 
     llama_context_params contextParams = llama_context_default_params();
     const int maxTokens = std::clamp(static_cast<int>(maxTokensValue), 16, 192);
-    contextParams.n_ctx = static_cast<uint32_t>(std::min(2048, nPrompt + maxTokens + 8));
+    contextParams.n_ctx = std::min(state->contextSize, static_cast<uint32_t>(nPrompt + maxTokens + 8));
     contextParams.n_batch = static_cast<uint32_t>(std::max(1, nPrompt));
     contextParams.n_threads = 3;
     contextParams.n_threads_batch = 3;
