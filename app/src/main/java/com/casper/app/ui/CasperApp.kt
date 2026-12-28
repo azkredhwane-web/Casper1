@@ -40,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -72,6 +74,9 @@ fun CasperApp(vm: CasperViewModel) {
     var showTemplates by remember { mutableStateOf(false) }
     var showReactions by remember { mutableStateOf(false) }
     var avatarEffect by remember { mutableStateOf("") }
+    var botBubble by remember { mutableStateOf("المسني لأتفاعل معك!") }
+    var pokeCount by remember { mutableStateOf(0) }
+    var lastPokeAt by remember { mutableStateOf(0L) }
     var demoExpression by remember { mutableStateOf(state.expression) }
     var demoMood by remember { mutableStateOf(state.mood) }
 
@@ -102,6 +107,15 @@ fun CasperApp(vm: CasperViewModel) {
             }
         } else {
             voiceStatus = "اسمح باستخدام الميكروفون لتفعيل الإدخال الصوتي."
+        }
+    }
+    LaunchedEffect(botBubble) {
+        if (botBubble.isNotBlank()) {
+            delay(2400)
+            botBubble = ""
+            demoMood = state.mood
+            demoExpression = state.expression
+            avatarEffect = ""
         }
     }
     LaunchedEffect(state.messages.size, state.busy, autoSpeak) {
@@ -203,7 +217,36 @@ fun CasperApp(vm: CasperViewModel) {
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(24.dp)).padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                CasperBotFace(demoMood, demoExpression, state.speaking, state.avatarPath, avatarEffect)
+                if (botBubble.isNotBlank()) {
+                    Surface(color = Color(0xFF263B50), shape = RoundedCornerShape(16.dp)) {
+                        Text(botBubble, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                CasperBotFace(demoMood, demoExpression, state.speaking, state.avatarPath, avatarEffect) { x, y ->
+                    val now = System.currentTimeMillis()
+                    pokeCount = if (now - lastPokeAt < 2200L) pokeCount + 1 else 1
+                    lastPokeAt = now
+                    val place = when {
+                        y < 0.34f -> "الرأس"
+                        x < 0.24f || x > 0.76f -> "الجانب"
+                        y < 0.72f -> "الوجه"
+                        else -> "الجسم"
+                    }
+                    val reaction = when {
+                        pokeCount >= 5 -> Triple("😵", "dizzy", "كفى! لقد جعلتني أدوخ من كثرة الوخز 😂")
+                        pokeCount >= 3 -> Triple("😠", "angry", "آه! ثلاث وخزات متتالية؟ أنا منزعج الآن!")
+                        pokeCount == 2 -> Triple("😒", "annoyed", "وخزة ثانية؟ بدأت أشك أنك تفعلها عمداً!")
+                        place == "الرأس" -> Triple("😳", "surprised", "ماذا؟ لمست رأسي فجأة!")
+                        place == "الوجه" -> Triple("😊", "happy", "هاها! انتبه، هذا وجهي!")
+                        place == "الجانب" -> Triple("😂", "tickled", "هههه! هذا المكان يدغدغني!")
+                        else -> Triple("🤖", "curious", "نعم؟ هل تناديني؟")
+                    }
+                    demoMood = if (pokeCount >= 3) "منزعج" else if (pokeCount == 1) "متفاجئ" else "مرح"
+                    demoExpression = reaction.second
+                    avatarEffect = reaction.first
+                    botBubble = reaction.third
+                }
                 Text("أنا كاسبر", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text("لدي رأيي الخاص… ولن أوافقك دائماً", color = Color.LightGray, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
@@ -1285,7 +1328,7 @@ private fun CasperDreams(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?, effect: String) {
+private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?, effect: String, onPoke: (Float, Float) -> Unit) {
     val speakingTransition = rememberInfiniteTransition(label = "speaking")
     val mouthHeight by speakingTransition.animateFloat(
         initialValue = 6f,
@@ -1314,6 +1357,13 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
         Modifier
             .offset(y = bob.dp)
             .size(116.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { tap ->
+                    val width = size.width.coerceAtLeast(1).toFloat()
+                    val height = size.height.coerceAtLeast(1).toFloat()
+                    onPoke(tap.x / width, tap.y / height)
+                }
+            }
             .background(Color(0xFF101722), RoundedCornerShape(32.dp)),
         contentAlignment = Alignment.Center
     ) {
