@@ -19,6 +19,8 @@ import com.casper.app.data.ChatMessage
 import com.casper.app.data.ChatMessageEntity
 import com.casper.app.data.ChatRepository
 import com.casper.app.data.ChatTurn
+import com.casper.app.data.LocalInferenceEngine
+import com.casper.app.data.LocalModelManager
 import com.casper.app.data.DeviceIdentity
 import com.casper.app.data.SavedMemoryEntity
 import com.casper.app.data.SelfUpdateRepository
@@ -64,6 +66,8 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val memory = mutableListOf<String>()
     private var speechReady = false
     private var textToSpeech: TextToSpeech? = null
+    private val localModelManager = LocalModelManager(app)
+    private val localInferenceEngine = LocalInferenceEngine()
     private var repo = createRepository()
     private val selfUpdater = SelfUpdateRepository(app)
     val serverUrl: String
@@ -478,7 +482,9 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private fun createRepository() = ChatRepository(
         baseUrl = serverUrl,
         appToken = appToken,
-        deviceId = deviceBindingId
+        deviceId = deviceBindingId,
+        localInferenceEngine = localInferenceEngine,
+        modelProvider = { localModelManager.installedModels().firstOrNull() }
     )
 
     private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String) {
