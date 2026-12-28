@@ -83,6 +83,9 @@ fun CasperApp(vm: CasperViewModel) {
     var botBubble by remember { mutableStateOf("المسني لأتفاعل معك!") }
     var pokeCount by remember { mutableStateOf(0) }
     var lastPokeAt by remember { mutableStateOf(0L) }
+    var lastActivityAt by remember { mutableStateOf(System.currentTimeMillis()) }
+    var lastAutonomousAt by remember { mutableStateOf(0L) }
+    var autonomousCycle by remember { mutableIntStateOf(0) }
     var demoExpression by remember { mutableStateOf(state.expression) }
     var demoMood by remember { mutableStateOf(state.mood) }
 
@@ -134,6 +137,43 @@ fun CasperApp(vm: CasperViewModel) {
                 state.mood.contains("حزن") -> "moon"
                 state.mood.contains("متأمل") || state.mood.contains("قلق") -> "night"
                 else -> listOf("ghost", "blue", "mint")[(state.messages.size + avatarEffect.length) % 3]
+            }
+        }
+    }
+    // Casper may initiate a brief self-expression while the user is away.
+    // This is a lightweight character behavior, not a change to the AI reply engine.
+    LaunchedEffect(appearanceMode, state.busy, state.messages.size) {
+        while (true) {
+            delay(15000)
+            val now = System.currentTimeMillis()
+            val idleLongEnough = now - lastActivityAt >= 60000L
+            val cooldownPassed = now - lastAutonomousAt >= 120000L
+            if (appearanceMode == "auto" && !state.busy && state.messages.isNotEmpty() &&
+                idleLongEnough && cooldownPassed && botBubble.isBlank()) {
+                autonomousCycle += 1
+                lastAutonomousAt = now
+                val moment = autonomousCycle % 4
+                val selfExpression = when (moment) {
+                    0 -> Triple("😊", "happy", "أشعر بالمرح اليوم! 👻")
+                    1 -> Triple("🤔", "thinking", "دعني أغيّر هيئتي قليلاً… ما رأيك؟")
+                    2 -> Triple("😌", "calm", "سأستريح قليلاً بهذا المظهر.")
+                    else -> Triple("✨", "surprised", "فكرة! أريد تجربة مظهر جديد.")
+                }
+                demoMood = when (moment) {
+                    0 -> "مرح"
+                    1 -> "متأمل"
+                    2 -> "هادئ"
+                    else -> "متحمس"
+                }
+                demoExpression = selfExpression.second
+                avatarEffect = selfExpression.first
+                currentAppearance = when (moment) {
+                    0 -> "sunny"
+                    1 -> "night"
+                    2 -> "mint"
+                    else -> "flower"
+                }
+                botBubble = selfExpression.third
             }
         }
     }
@@ -299,6 +339,7 @@ fun CasperApp(vm: CasperViewModel) {
                 }
                 CasperBotFace(demoMood, demoExpression, state.speaking, if (currentAppearance == "uploaded") state.avatarPath else null, avatarEffect, currentAppearance) { x, y ->
                     val now = System.currentTimeMillis()
+                    lastActivityAt = now
                     pokeCount = if (now - lastPokeAt < 2200L) pokeCount + 1 else 1
                     lastPokeAt = now
                     val place = when {
@@ -426,7 +467,7 @@ fun CasperApp(vm: CasperViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BasicTextField(
-                    value = input, onValueChange = { input = it },
+                    value = input, onValueChange = { input = it; lastActivityAt = System.currentTimeMillis() },
                     modifier = Modifier.weight(1f).padding(10.dp),
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
                     decorationBox = { inner -> if (input.isEmpty()) Text("اكتب لكاسبر…", color = Color.Gray); inner() }
@@ -453,6 +494,7 @@ fun CasperApp(vm: CasperViewModel) {
                     Icon(Icons.Default.Mic, contentDescription = "تحدث إلى كاسبر", tint = Cyan)
                 }
                 IconButton(onClick = {
+                    lastActivityAt = System.currentTimeMillis()
                     val requestedStyle = requestedCasperAppearance(input, currentAppearance)
                     if (requestedStyle != null) {
                         currentAppearance = requestedStyle
