@@ -8,12 +8,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
+import java.io.File
 
 class ChatRepository(
     private val baseUrl: String,
     private val appToken: String = "",
     private val deviceId: String,
-    private val localBrain: LocalBrain = LocalBrain()
+    private val localBrain: LocalBrain = LocalBrain(),
+    private val localInferenceEngine: LocalInferenceEngine,
+    private val modelProvider: () -> File?
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val client = OkHttpClient.Builder()
@@ -50,15 +53,55 @@ class ChatRepository(
                 if (!response.isSuccessful) error("Server returned ${response.code}")
                 val result = json.decodeFromString<ChatResponse>(response.body?.string() ?: error("Empty response"))
                 if (result.source == "local" && imageData == null) {
-                    localBrain.answer(message, conversationId, memory, history)
+                    answerLocally(message, conversationId, memory, history, personality)
                 } else {
                     result
                 }
             }
         } catch (exception: Exception) {
             if (imageData != null) throw exception
-            localBrain.answer(message, conversationId, memory, history)
+            answerLocally(message, conversationId, memory, history, personality)
         }
+    }
+
+    private fun answerLocally(
+        message: String,
+        conversationId: String,
+        memory: List<String>,
+        history: List<ChatTurn>,
+        personality: String
+    ): ChatResponse {
+        val model = modelProvider()
+        if (model != null) {
+            try {
+                if (localInferenceEngine.load(model)) {
+                    val prompt = buildString {
+                        appendLine("### تعليمات الشخصية")
+                        appendLine(personality)
+                        if (memory.isNotEmpty()) {
+                            appendLine("### الذاكرة")
+                            memory.forEach { appendLine("- $it") }
+                        }
+                        if (history.isNotEmpty()) {
+                            appendLine("### المحادثة السابقة")
+                            history.takeLast(12).forEach { turn ->
+                                appendLine("${turn.role}: ${turn.content}")
+                            }
+                        }
+                        appendLine("### المستخدم")
+                        appendLine(message)
+                        append("### كاسبر")
+                    }
+                    val generated = localInferenceEngine.generate(prompt).trim()
+                    if (generated.isNotBlank()) {
+                        return ChatResponse(generated, "local-gguf", conversationId, "مفكر")
+                    }
+                }
+            } catch (_: Exception) {
+                // Fall back to the lightweight offline brain if the GGUF runtime fails.
+            }
+        }
+        return localBrain.answer(message, conversationId, memory, history)
     }
 
     fun generateImage(prompt: String): String {
