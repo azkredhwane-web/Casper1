@@ -1552,7 +1552,7 @@ fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPat
                     Box(Modifier.width(54.dp).height(35.dp).background(shell, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
                         Text("✦", color = Color(0xFF1689B8), fontSize = 18.sp)
                     }
-                    Box(Modifier.width(13.dp).height(37.dp).background(shell, RoundedCornerShape(12.dp)))
+                    Box(Modifier.width(11.dp).height(29.dp).background(shell, RoundedCornerShape(12.dp)))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.width(15.dp).height(16.dp).background(shell, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)))
