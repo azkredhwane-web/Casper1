@@ -1399,13 +1399,15 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
         if (effect.isNotBlank()) {
             Text(
                 effect,
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                fontSize = 30.sp,
-                modifier = Modifier.graphicsLayer {
-                    scaleX = effectScale
-                    scaleY = effectScale
-                    rotationZ = reactionRotation * 1.5f
-                }
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .graphicsLayer {
+                        scaleX = effectScale
+                        scaleY = effectScale
+                        rotationZ = reactionRotation * 1.5f
+                    },
+                fontSize = 30.sp
             )
         }
         avatarPath?.let { path ->
