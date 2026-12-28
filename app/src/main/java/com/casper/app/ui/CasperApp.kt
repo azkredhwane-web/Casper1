@@ -63,6 +63,8 @@ fun CasperApp(vm: CasperViewModel) {
     val context = LocalContext.current
     val state by vm.state.collectAsState()
     var input by remember { mutableStateOf("") }
+    var autoSpeak by remember { mutableStateOf(false) }
+    var voiceStatus by remember { mutableStateOf("") }
     var showDreams by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
     var showGames by remember { mutableStateOf(false) }
@@ -71,6 +73,42 @@ fun CasperApp(vm: CasperViewModel) {
     var avatarEffect by remember { mutableStateOf("") }
     var demoExpression by remember { mutableStateOf(state.expression) }
     var demoMood by remember { mutableStateOf(state.mood) }
+
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val recognized = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!recognized.isNullOrBlank()) {
+                input = recognized
+                voiceStatus = "تم تحويل كلامك إلى نص؛ اضغط إرسال لإرساله."
+            } else {
+                voiceStatus = "لم يتم التعرف على كلام واضح."
+            }
+        }
+    }
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            try {
+                speechLauncher.launch(
+                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                )
+            } catch (_: ActivityNotFoundException) {
+                voiceStatus = "لا تتوفر خدمة التعرف على الكلام في هذا الجهاز."
+            }
+        } else {
+            voiceStatus = "اسمح باستخدام الميكروفون لتفعيل الإدخال الصوتي."
+        }
+    }
+    LaunchedEffect(state.messages.size, autoSpeak) {
+        if (autoSpeak && state.messages.isNotEmpty() && !state.busy) {
+            val latest = state.messages.last()
+            if (!latest.fromUser && latest.id != -1L) vm.speak(latest.text)
+        }
+    }
     if (showReactions) {
         AlertDialog(
             onDismissRequest = { showReactions = false },
@@ -264,8 +302,36 @@ fun CasperApp(vm: CasperViewModel) {
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
                     decorationBox = { inner -> if (input.isEmpty()) Text("اكتب لكاسبر…", color = Color.Gray); inner() }
                 )
-                IconButton(onClick = { vm.send(input); input = "" }, enabled = !state.busy) {
+                IconButton(
+                    onClick = {
+                        if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            try {
+                                speechLauncher.launch(
+                                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                                        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                                )
+                            } catch (_: ActivityNotFoundException) {
+                                voiceStatus = "لا تتوفر خدمة التعرف على الكلام في هذا الجهاز."
+                            }
+                        } else {
+                            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    enabled = !state.busy
+                ) {
+                    Icon(androidx.compose.material.icons.Icons.Default.Mic, contentDescription = "تحدث إلى كاسبر", tint = Cyan)
+                }
+                IconButton(onClick = { vm.send(input); input = ""; voiceStatus = "" }, enabled = !state.busy && input.isNotBlank()) {
                     Icon(Icons.Default.Send, contentDescription = "إرسال", tint = Cyan)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = autoSpeak, onCheckedChange = { autoSpeak = it })
+                Text("رد صوتي تلقائي", color = Color.LightGray, fontSize = 12.sp)
+                if (voiceStatus.isNotBlank()) {
+                    Text(voiceStatus, color = Cyan, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
