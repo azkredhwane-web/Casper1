@@ -67,6 +67,54 @@ fun CasperApp(vm: CasperViewModel) {
     var showTools by remember { mutableStateOf(false) }
     var showGames by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
+    var showReactions by remember { mutableStateOf(false) }
+    var avatarEffect by remember { mutableStateOf("") }
+    var demoExpression by remember { mutableStateOf(state.expression) }
+    var demoMood by remember { mutableStateOf(state.mood) }
+    if (showReactions) {
+        AlertDialog(
+            onDismissRequest = { showReactions = false },
+            title = { Text("اختر تفاعلاً مع كاسبر") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("الهدايا والمؤثرات", fontWeight = FontWeight.Bold)
+                    listOf(
+                        "🔨" to "طرقة كرتونية",
+                        "🌸" to "زهور",
+                        "🍬" to "حلوى",
+                        "🥚" to "بيضة كرتونية",
+                        "🎁💗" to "هدية قلب",
+                        "💥" to "انفجار كرتوني"
+                    ).forEach { (emoji, label) ->
+                        TextButton(onClick = {
+                            avatarEffect = emoji
+                            showReactions = false
+                        }) { Text("$emoji  $label") }
+                    }
+                    Divider()
+                    Text("حالة الشخصية", fontWeight = FontWeight.Bold)
+                    listOf(
+                        Triple("😠", "غاضب", "angry"),
+                        Triple("😊", "فرح", "happy"),
+                        Triple("😢", "حزين", "sad"),
+                        Triple("🥳", "سعيد", "joyful"),
+                        Triple("🤔", "متأمل", "thinking"),
+                        Triple("😌", "هادئ", "calm")
+                    ).forEach { (emoji, label, expression) ->
+                        TextButton(onClick = {
+                            demoMood = label
+                            demoExpression = expression
+                            avatarEffect = emoji
+                            showReactions = false
+                        }) { Text("$emoji  $label") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showReactions = false }) { Text("إغلاق") }
+            }
+        )
+    }
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Row(
@@ -116,11 +164,23 @@ fun CasperApp(vm: CasperViewModel) {
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(24.dp)).padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                CasperBotFace(state.mood, state.expression, state.speaking, state.avatarPath)
+                CasperBotFace(demoMood, demoExpression, state.speaking, state.avatarPath, avatarEffect)
                 Text("أنا كاسبر", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text("لدي رأيي الخاص… ولن أوافقك دائماً", color = Color.LightGray, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("الحالة: ${state.mood}", color = Cyan, fontSize = 12.sp)
+                Text("الحالة: $demoMood", color = Cyan, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { showReactions = true }) {
+                        Text("🎁 تفاعلات كاسبر", color = Cyan)
+                    }
+                    TextButton(onClick = {
+                        demoMood = state.mood
+                        demoExpression = state.expression
+                        avatarEffect = ""
+                    }) {
+                        Text("إعادة الحالة", color = Color.LightGray)
+                    }
+                }
             }
             Spacer(Modifier.height(12.dp))
             if (showDreams) {
@@ -1158,7 +1218,7 @@ private fun CasperDreams(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?) {
+private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?, effect: String) {
     val speakingTransition = rememberInfiniteTransition(label = "speaking")
     val mouthHeight by speakingTransition.animateFloat(
         initialValue = 6f,
@@ -1175,6 +1235,13 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
         label = "eyes"
     )
     Box(Modifier.size(174.dp).background(Color(0xFF101722), RoundedCornerShape(42.dp)), contentAlignment = Alignment.Center) {
+        if (effect.isNotBlank()) {
+            Text(
+                effect,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                fontSize = 30.sp
+            )
+        }
         avatarPath?.let { path ->
             AsyncImage(
                 model = File(path),
