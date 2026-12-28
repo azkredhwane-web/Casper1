@@ -9,20 +9,49 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 
-/** Stores GGUF models in app-private filesDir/models so app updates preserve them. */
+/** One canonical store for imported and downloaded models: CASPER_Workspace/models. */
 class LocalModelManager(context: Context) {
-    private val directory = File(context.filesDir, "models").apply { mkdirs() }
+    private val appContext = context.applicationContext
+    private val workspaceRoot = File(appContext.filesDir, "CASPER_Workspace")
+    private val directory = File(workspaceRoot, "models").apply { mkdirs() }
+    private val preferences = appContext.getSharedPreferences("casper_local_models", Context.MODE_PRIVATE)
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
+    init {
+        // Preserve models created by older builds in filesDir/models.
+        val legacy = File(appContext.filesDir, "models")
+        if (legacy.isDirectory && legacy.canonicalPath != directory.canonicalPath) {
+            legacy.listFiles { file -> file.isFile && file.extension.equals("gguf", true) }
+                ?.forEach { source ->
+                    val target = File(directory, source.name)
+                    if (!target.exists() && isValidGguf(source)) {
+                        runCatching { source.copyTo(target, overwrite = false) }
+                    }
+                }
+        }
+    }
+
     fun installedModels(): List<File> =
         directory.listFiles { file -> file.isFile && file.extension.equals("gguf", true) }
             ?.filter(::isValidGguf)
             ?.sortedBy { file -> if (file.name.startsWith("Jais-3-", true)) 0 else 1 }
             .orEmpty()
+
+    fun selectedModel(): File? {
+        val models = installedModels()
+        val selectedName = preferences.getString("selected_model", null)
+        return models.firstOrNull { it.name == selectedName } ?: models.firstOrNull()
+    }
+
+    fun selectModel(fileName: String): Boolean {
+        val model = installedModels().firstOrNull { it.name == fileName } ?: return false
+        preferences.edit().putString("selected_model", model.name).apply()
+        return true
+    }
 
     fun availableBytes(): Long = directory.usableSpace
     fun modelDirectory(): File = directory
@@ -66,19 +95,6 @@ class LocalModelManager(context: Context) {
         if (destination.exists()) destination.delete()
         check(temporary.renameTo(destination)) { "تعذر اعتماد ملف النموذج." }
         destination
-    }
-
-    fun sha256(file: File): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered().use { input ->
-            val buffer = ByteArray(1024 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun isValidGguf(file: File): Boolean {
