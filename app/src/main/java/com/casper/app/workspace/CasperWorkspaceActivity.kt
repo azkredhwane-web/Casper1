@@ -49,7 +49,7 @@ private fun WorkspaceScreen(onBack: () -> Unit) {
     var files by remember { mutableStateOf(emptyList<File>()) }
     var refresh by remember { mutableIntStateOf(0) }
     var importStatus by remember { mutableStateOf("") }
-    var downloading by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }\n    var selectedModelName by remember { mutableStateOf(modelManager.selectedModel()?.name.orEmpty()) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadLabel by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -134,7 +134,7 @@ private fun WorkspaceScreen(onBack: () -> Unit) {
                 Text(if (installed) "النموذج مثبت على الهاتف" else "النموذج غير مثبت",
                     color = if (installed) WorkspaceAccent else Color.LightGray, fontSize = 12.sp)
                 Text(model.displayName, color = Color.White, fontWeight = FontWeight.Bold)
-                Text("الحجم التقريبي: 639 MB • يحتاج اتصال إنترنت ومساحة فارغة كافية.",
+                Text("الحجم التقريبي: ${formatBytes(model.approximateBytes)} • يحتاج اتصال إنترنت ومساحة فارغة كافية.",
                     color = Color.LightGray, fontSize = 11.sp)
                 Text(model.notes, color = Color.LightGray, fontSize = 11.sp)
                 Button(
@@ -174,6 +174,37 @@ private fun WorkspaceScreen(onBack: () -> Unit) {
                 }
                 OutlinedButton(onClick = { modelPicker.launch(arrayOf("*/*")) }, enabled = !downloading) {
                     Text("أو استيراد ملف GGUF من الهاتف")
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("النماذج المثبتة على الهاتف", color = WorkspaceAccent, fontWeight = FontWeight.Bold)
+                val installedModels = modelManager.installedModels()
+                if (installedModels.isEmpty()) {
+                    Text("لم يتم العثور على ملفات GGUF صالحة في مجلد النماذج.", color = Color.LightGray, fontSize = 11.sp)
+                } else {
+                    installedModels.forEach { installedModel ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                selectedModelName = installedModel.name
+                                modelManager.selectModel(installedModel.name)
+                                importStatus = "النموذج النشط لكاسبر: ${installedModel.name}"
+                            }.padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selectedModelName == installedModel.name,
+                                onClick = {
+                                    selectedModelName = installedModel.name
+                                    modelManager.selectModel(installedModel.name)
+                                    importStatus = "النموذج النشط لكاسبر: ${installedModel.name}"
+                                }
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(installedModel.name, color = Color.White, fontSize = 12.sp)
+                                Text(formatBytes(installedModel.length()), color = Color.LightGray, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                    Text("يستخدم كاسبر النموذج المحدد في المحادثات المحلية التالية.", color = Color.LightGray, fontSize = 10.sp)
                 }
             }
             key(refresh) {
