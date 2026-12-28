@@ -23,6 +23,7 @@ import com.casper.app.data.LocalModelManager
 import kotlinx.coroutines.launch
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -58,10 +59,14 @@ private fun WorkspaceScreen(onBack: () -> Unit) {
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
-                val name = uri.lastPathSegment?.substringAfterLast('/') ?: "model.gguf"
+                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                } ?: "model.gguf"
                 val input = context.contentResolver.openInputStream(uri) ?: error("تعذر قراءة الملف.")
                 val saved = workspace.importModel(name, input)
-                importStatus = "تم استيراد النموذج: ${saved.name}"
+                modelManager.selectModel(saved.name)
+                selectedModelName = saved.name
+                importStatus = "تم استيراد النموذج والتحقق منه: ${saved.name} (${formatBytes(saved.length())})"
                 if (selected == WorkspaceArea.MODELS) files = workspace.list(WorkspaceArea.MODELS)
                 refresh++
             } catch (e: Exception) {
