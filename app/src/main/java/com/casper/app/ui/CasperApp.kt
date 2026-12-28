@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,6 +52,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.casper.app.data.ChatMessage
+import com.casper.app.workspace.CasperWorkspaceActivity
+import com.casper.app.search.CasperSearchActivity
+import com.casper.app.monitor.CasperMonitorActivity
+import com.casper.app.CasperDeviceAccessActivity
 import com.casper.app.service.CasperOverlayService
 import java.io.File
 import java.time.LocalDateTime
@@ -75,6 +80,7 @@ fun CasperApp(vm: CasperViewModel) {
     var showTemplates by remember { mutableStateOf(false) }
     var showReactions by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
+    var showMainMenu by remember { mutableStateOf(false) }
     val appearancePrefs = remember(context) { context.getSharedPreferences("casper_appearance", Context.MODE_PRIVATE) }
     var appearanceMode by remember { mutableStateOf(appearancePrefs.getString("mode", "auto") ?: "auto") }
     var selectedAppearance by remember { mutableStateOf(appearancePrefs.getString("style", "ghost") ?: "ghost") }
@@ -290,45 +296,54 @@ fun CasperApp(vm: CasperViewModel) {
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("CASPER", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        showDreams = !showDreams
-                        showTools = false
-                        showGames = false
-                        showTemplates = false
-                    }) {
-                        Text(if (showDreams) "المحادثة" else "أحلامي", color = Cyan)
-                    }
-                    TextButton(onClick = {
-                        showTools = !showTools
-                        showDreams = false
-                        showGames = false
-                        showTemplates = false
-                    }) {
-                        Text(if (showTools) "المحادثة" else "أدوات", color = Cyan)
-                    }
-                    TextButton(onClick = {
-                        showGames = !showGames
-                        showDreams = false
-                        showTools = false
-                        showTemplates = false
-                    }) {
-                        Text(if (showGames) "المحادثة" else "ألعاب", color = Cyan)
-                    }
-                    TextButton(onClick = {
-                        showTemplates = !showTemplates
-                        showDreams = false
-                        showTools = false
-                        showGames = false
-                    }) {
-                        Text(if (showTemplates) "المحادثة" else "قوالب", color = Cyan)
-                    }
                     AssistChip(onClick = {}, label = { Text(state.mode) })
+                    Box {
+                        IconButton(onClick = { showMainMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "قائمة CASPER", tint = Cyan)
+                        }
+                        DropdownMenu(expanded = showMainMenu, onDismissRequest = { showMainMenu = false }) {
+                            DropdownMenuItem(text = { Text("المحادثة") }, onClick = {
+                                showDreams = false; showTools = false; showGames = false; showTemplates = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("مساحة الملفات والتنزيلات") }, onClick = {
+                                showMainMenu = false
+                                context.startActivity(Intent(context, CasperWorkspaceActivity::class.java))
+                            })
+                            DropdownMenuItem(text = { Text("البحث على الإنترنت") }, onClick = {
+                                showMainMenu = false
+                                context.startActivity(Intent(context, CasperSearchActivity::class.java))
+                            })
+                            DropdownMenuItem(text = { Text("الأدوات والملفات") }, onClick = {
+                                showTools = true; showDreams = false; showGames = false; showTemplates = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("الأحلام والذكريات") }, onClick = {
+                                showDreams = true; showTools = false; showGames = false; showTemplates = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("الألعاب") }, onClick = {
+                                showGames = true; showDreams = false; showTools = false; showTemplates = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("القوالب والتطبيقات") }, onClick = {
+                                showTemplates = true; showDreams = false; showTools = false; showGames = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("إدارة الهاتف والصلاحيات") }, onClick = {
+                                showMainMenu = false
+                                context.startActivity(Intent(context, CasperDeviceAccessActivity::class.java))
+                            })
+                            DropdownMenuItem(text = { Text("مراقبة التطبيق وسجل الأخطاء") }, onClick = {
+                                showMainMenu = false
+                                context.startActivity(Intent(context, CasperMonitorActivity::class.java))
+                            })
+                            DropdownMenuItem(text = { Text("المظهر والتفاعلات") }, onClick = {
+                                showMainMenu = false; showAppearance = true
+                            })
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
