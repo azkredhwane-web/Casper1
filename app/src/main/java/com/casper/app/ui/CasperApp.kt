@@ -81,6 +81,7 @@ fun CasperApp(vm: CasperViewModel) {
     var showReactions by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
     var showMainMenu by remember { mutableStateOf(false) }
+    var showToolHub by remember { mutableStateOf(false) }
     val appearancePrefs = remember(context) { context.getSharedPreferences("casper_appearance", Context.MODE_PRIVATE) }
     var appearanceMode by remember { mutableStateOf(appearancePrefs.getString("mode", "auto") ?: "auto") }
     var selectedAppearance by remember { mutableStateOf(appearancePrefs.getString("style", "ghost") ?: "ghost") }
@@ -309,7 +310,7 @@ fun CasperApp(vm: CasperViewModel) {
                         }
                         DropdownMenu(expanded = showMainMenu, onDismissRequest = { showMainMenu = false }) {
                             DropdownMenuItem(text = { Text("المحادثة") }, onClick = {
-                                showDreams = false; showTools = false; showGames = false; showTemplates = false; showMainMenu = false
+                                showDreams = false; showTools = false; showGames = false; showTemplates = false; showToolHub = false; showMainMenu = false
                             })
                             DropdownMenuItem(text = { Text("مساحة الملفات والتنزيلات") }, onClick = {
                                 showMainMenu = false
@@ -322,6 +323,7 @@ fun CasperApp(vm: CasperViewModel) {
                             DropdownMenuItem(text = { Text("الأدوات والملفات") }, onClick = {
                                 showTools = true; showDreams = false; showGames = false; showTemplates = false; showMainMenu = false
                             })
+                            DropdownMenuItem(text = { Text("دمج الأدوات") }, onClick = { showToolHub = true; showDreams = false; showTools = false; showGames = false; showTemplates = false; showMainMenu = false })
                             DropdownMenuItem(text = { Text("الأحلام والذكريات") }, onClick = {
                                 showDreams = true; showTools = false; showGames = false; showTemplates = false; showMainMenu = false
                             })
@@ -356,16 +358,15 @@ fun CasperApp(vm: CasperViewModel) {
             }
             Spacer(Modifier.height(12.dp))
             Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(24.dp)).padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 if (botBubble.isNotBlank()) {
-                    Surface(color = Color(0xFF263B50), shape = RoundedCornerShape(16.dp)) {
-                        Text(botBubble, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    Surface(color = Color(0xFF263B50), shape = RoundedCornerShape(14.dp)) {
+                        Text(botBubble, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                     }
-                    Spacer(Modifier.height(6.dp))
                 }
-                CasperBotFace(demoMood, demoExpression, state.speaking, if (currentAppearance == "uploaded") state.avatarPath else null, avatarEffect, currentAppearance) { x, y ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                CasperBotFace(demoMood, demoExpression, state.speaking, if (currentAppearance == "uploaded") state.avatarPath else null, avatarEffect, currentAppearance, Modifier) { x, y ->
                     val now = System.currentTimeMillis()
                     lastActivityAt = now
                     selfChosenLook = null
@@ -399,28 +400,19 @@ fun CasperApp(vm: CasperViewModel) {
                     }
                     botBubble = reaction.third
                 }
-                Text("أنا كاسبر", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("لدي رأيي الخاص… ولن أوافقك دائماً", color = Color.LightGray, fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("الحالة: $demoMood", color = Cyan, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { showReactions = true }) {
-                        Text("🎁 تفاعلات كاسبر", color = Cyan)
-                    }
-                    TextButton(onClick = { showAppearance = true }) {
-                        Text("👻 المظهر", color = Cyan)
-                    }
-                    TextButton(onClick = {
-                        demoMood = state.mood
-                        demoExpression = state.expression
-                        avatarEffect = ""
-                    }) {
-                        Text("إعادة الحالة", color = Color.LightGray)
-                    }
+                Column(Modifier.weight(1f).padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("أنا كاسبر", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("الحالة: $demoMood", color = Cyan, fontSize = 11.sp)
+                    TextButton(onClick = { showAppearance = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("👻 إعدادات المظهر", color = Cyan, fontSize = 11.sp) }
+                    TextButton(onClick = { showReactions = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("🎁 التفاعلات والهدايا", color = Cyan, fontSize = 11.sp) }
+                    TextButton(onClick = { demoMood = state.mood; demoExpression = state.expression; avatarEffect = "" }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("إعادة الحالة", color = Color.LightGray, fontSize = 11.sp) }
+                }
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            if (showDreams) {
+            Spacer(Modifier.height(5.dp))
+            if (showToolHub) {
+                CasperToolHub(Modifier.weight(1f), onBack = { showToolHub = false })
+            } else if (showDreams) {
                 CasperDreams(Modifier.weight(1f))
             } else if (showTools) {
                 CasperTools(
@@ -1468,6 +1460,26 @@ private fun chooseComputerMove(board: List<Char?>): Int? {
 }
 
 @Composable
+private fun CasperToolHub(modifier: Modifier = Modifier, onBack: () -> Unit) {
+    Column(modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("دمج الأدوات", color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onBack) { Text("عودة للمحادثة", color = Color.LightGray) }
+        }
+        Text("مساحة مستقلة لتجميع أدوات CASPER التي سنصممها لاحقاً، دون خلطها بمحرك المحادثة.", color = Color.White, fontSize = 14.sp)
+        listOf("الأدوات المحلية" to "أدوات تعمل على الهاتف دون اتصال.", "أدوات الإنترنت" to "أدوات بحث وجلب معلومات عند توفر الاتصال.", "الأدوات المخصصة" to "إضافات مستقلة يمكن ربطها لاحقاً بواجهة موحدة.").forEach { (title, detail) ->
+            Surface(color = Color(0xFF26364B), shape = RoundedCornerShape(13.dp)) {
+                Column(Modifier.fillMaxWidth().padding(11.dp)) {
+                    Text(title, color = Cyan, fontWeight = FontWeight.Bold)
+                    Text(detail, color = Color.LightGray, fontSize = 12.sp)
+                }
+            }
+        }
+        Text("حالة الدمج: مساحة تأسيسية؛ لم تُربط إضافات خارجية بعد.", color = Color.Gray, fontSize = 11.sp)
+    }
+}
+
+@Composable
 private fun CasperDreams(modifier: Modifier = Modifier) {
     val dreams = listOf(
         "أن أكون نافذة لا قفصاً" to "أساعدك على رؤية احتمالات جديدة، من دون أن أفكر بدلاً منك أو أقرر عنك.",
@@ -1498,7 +1510,7 @@ private fun CasperDreams(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?, effect: String, appearance: String, onPoke: (Float, Float) -> Unit) {
+fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?, effect: String, appearance: String, modifier: Modifier = Modifier, onPoke: (Float, Float) -> Unit) {
     val speakingTransition = rememberInfiniteTransition(label = "speaking")
     val mouthHeight by speakingTransition.animateFloat(initialValue = 5f, targetValue = if (speaking) 13f else 7f,
         animationSpec = infiniteRepeatable(tween(220, easing = LinearEasing), repeatMode = RepeatMode.Reverse), label = "mouth")
@@ -1513,7 +1525,7 @@ fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPat
         "candy" -> Color(0xFFEAD7FF); "gold", "sunny" -> Color(0xFFFFE7B2); "night", "moon" -> Color(0xFFDCD8FF)
         "comic" -> Color(0xFFFFD9C2); else -> Color(0xFFEAF8FF)
     }
-    Box(Modifier.offset(y = bob.dp).graphicsLayer { rotationZ = reactionRotation }.size(width = 132.dp, height = 176.dp)
+    Box(modifier.offset(y = bob.dp).graphicsLayer { rotationZ = reactionRotation }.size(width = 108.dp, height = 140.dp)
         .pointerInput(Unit) { detectTapGestures { tap ->
             onPoke(tap.x / size.width.coerceAtLeast(1).toFloat(), tap.y / size.height.coerceAtLeast(1).toFloat())
         } }, contentAlignment = Alignment.Center) {
@@ -1522,9 +1534,9 @@ fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPat
                 modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Box(Modifier.size(width = 94.dp, height = 82.dp).background(shell, RoundedCornerShape(34.dp)), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 80.dp, height = 70.dp).background(shell, RoundedCornerShape(30.dp)), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) { Eye(expression, eyeScale); Eye(expression, eyeScale) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Eye(expression, eyeScale); Eye(expression, eyeScale) }
                         Spacer(Modifier.height(5.dp))
                         Box(Modifier.width(if (expression == "happy") 34.dp else 24.dp).height(mouthHeight.dp)
                             .background(Color(0xFF1689B8), RoundedCornerShape(50)))
@@ -1536,14 +1548,14 @@ fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPat
                 }
                 Spacer(Modifier.height(3.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.width(13.dp).height(37.dp).background(shell, RoundedCornerShape(12.dp)))
-                    Box(Modifier.width(61.dp).height(43.dp).background(shell, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(11.dp).height(29.dp).background(shell, RoundedCornerShape(12.dp)))
+                    Box(Modifier.width(54.dp).height(35.dp).background(shell, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
                         Text("✦", color = Color(0xFF1689B8), fontSize = 18.sp)
                     }
                     Box(Modifier.width(13.dp).height(37.dp).background(shell, RoundedCornerShape(12.dp)))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.width(17.dp).height(20.dp).background(shell, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)))
+                    Box(Modifier.width(15.dp).height(16.dp).background(shell, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)))
                     Box(Modifier.width(17.dp).height(20.dp).background(shell, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)))
                 }
             }
