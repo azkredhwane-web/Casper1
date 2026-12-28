@@ -358,15 +358,19 @@ fun CasperApp(vm: CasperViewModel) {
             }
             Spacer(Modifier.height(12.dp))
             Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 6.dp)
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 if (botBubble.isNotBlank()) {
                     Surface(color = Color(0xFF263B50), shape = RoundedCornerShape(14.dp)) {
                         Text(botBubble, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                     }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                CasperBotFace(demoMood, demoExpression, state.speaking, if (currentAppearance == "uploaded") state.avatarPath else null, avatarEffect, currentAppearance, Modifier) { x, y ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 116.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.width(104.dp), verticalArrangement = Arrangement.spacedBy(2.dp), horizontalAlignment = Alignment.Start) {
+                    TextButton(onClick = { showAppearance = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("👻 المظهر", color = Cyan, fontSize = 12.sp) }
+                    TextButton(onClick = { showReactions = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("🎁 التفاعلات", color = Cyan, fontSize = 12.sp) }
+                }
+                CasperBotFace(demoMood, demoExpression, state.speaking, if (currentAppearance == "uploaded") state.avatarPath else null, avatarEffect, currentAppearance, Modifier.weight(1f)) { x, y ->
                     val now = System.currentTimeMillis()
                     lastActivityAt = now
                     selfChosenLook = null
@@ -400,16 +404,17 @@ fun CasperApp(vm: CasperViewModel) {
                     }
                     botBubble = reaction.third
                 }
-                Column(Modifier.weight(1f).padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text("أنا كاسبر", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text("الحالة: $demoMood", color = Cyan, fontSize = 11.sp)
-                    TextButton(onClick = { showAppearance = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("👻 إعدادات المظهر", color = Cyan, fontSize = 11.sp) }
-                    TextButton(onClick = { showReactions = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("🎁 التفاعلات والهدايا", color = Cyan, fontSize = 11.sp) }
-                    TextButton(onClick = { demoMood = state.mood; demoExpression = state.expression; avatarEffect = "" }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("إعادة الحالة", color = Color.LightGray, fontSize = 11.sp) }
+                IconButton(onClick = {
+                    val latestReply = state.messages.lastOrNull { !it.fromUser }
+                    if (latestReply != null && !vm.speak(latestReply.text)) {
+                        Toast.makeText(context, "محرك النطق العربي غير جاهز أو غير متوفر.", Toast.LENGTH_SHORT).show()
+                    }
+                }, enabled = state.messages.any { !it.fromUser }, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Default.VolumeUp, contentDescription = "تشغيل صوت آخر رد", tint = Cyan)
                 }
                 }
             }
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(3.dp))
             if (showToolHub) {
                 CasperToolHub(Modifier.weight(1f), onBack = { showToolHub = false })
             } else if (showDreams) {
@@ -483,6 +488,18 @@ fun CasperApp(vm: CasperViewModel) {
                     if (state.busy) item { Text("كاسبر يفكر…", color = Cyan, modifier = Modifier.padding(8.dp)) }
                 }
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = autoSpeak, onCheckedChange = { autoSpeak = it })
+                Text("رد صوتي تلقائي", color = Color.LightGray, fontSize = 12.sp)
+                if (voiceStatus.isNotBlank()) {
+                    Text(voiceStatus, color = Cyan, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = vm::clear) { Icon(Icons.Default.Refresh, null); Text("محادثة جديدة") }
+                Text("مالك التطبيق: رضوان علي زروقي", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
+            }
+            Spacer(Modifier.height(2.dp))
             if (!showDreams) Row(
                 Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -533,17 +550,7 @@ fun CasperApp(vm: CasperViewModel) {
                     Icon(Icons.Default.Send, contentDescription = "إرسال", tint = Cyan)
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = autoSpeak, onCheckedChange = { autoSpeak = it })
-                Text("رد صوتي تلقائي", color = Color.LightGray, fontSize = 12.sp)
-                if (voiceStatus.isNotBlank()) {
-                    Text(voiceStatus, color = Cyan, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = vm::clear) { Icon(Icons.Default.Refresh, null); Text("محادثة جديدة") }
-                Text("مالك التطبيق: رضوان علي زروقي", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
-            }
+
         }
     }
 }
@@ -1518,14 +1525,19 @@ fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPat
         animationSpec = tween(260), label = "eyes")
     val reactionRotation by animateFloatAsState(targetValue = when (effect) { "🔨", "💥" -> -9f; "😂", "😠", "😵" -> 7f; else -> 0f },
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow), label = "reaction-rotation")
-    val bob by speakingTransition.animateFloat(initialValue = -2f, targetValue = 2f,
-        animationSpec = infiniteRepeatable(tween(if (speaking) 220 else 1100, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse), label = "idle-bob")
+    val bob by speakingTransition.animateFloat(initialValue = -2.5f, targetValue = 2.5f,
+        animationSpec = infiniteRepeatable(tween(if (speaking) 180 else 850, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse), label = "idle-bob")
+    val idleTilt by speakingTransition.animateFloat(initialValue = -1.8f, targetValue = 1.8f,
+        animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse), label = "idle-tilt")
+    val blinkScale by speakingTransition.animateFloat(initialValue = 1f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(keyframes { durationMillis = 4200; 1f at 0; 1f at 3850; 0.12f at 3910; 1f at 3990; 1f at 4200 }),
+        label = "blink")
     val shell = when (appearance) {
         "blue" -> Color(0xFFBDEBFF); "mint" -> Color(0xFFC8F4E5); "flower" -> Color(0xFFFFD9EA)
         "candy" -> Color(0xFFEAD7FF); "gold", "sunny" -> Color(0xFFFFE7B2); "night", "moon" -> Color(0xFFDCD8FF)
         "comic" -> Color(0xFFFFD9C2); else -> Color(0xFFEAF8FF)
     }
-    Box(modifier.offset(y = bob.dp).graphicsLayer { rotationZ = reactionRotation }.size(width = 108.dp, height = 140.dp)
+    Box(modifier.offset(y = bob.dp).graphicsLayer { rotationZ = reactionRotation + idleTilt }.size(width = 108.dp, height = 140.dp)
         .pointerInput(Unit) { detectTapGestures { tap ->
             onPoke(tap.x / size.width.coerceAtLeast(1).toFloat(), tap.y / size.height.coerceAtLeast(1).toFloat())
         } }, contentAlignment = Alignment.Center) {
@@ -1536,7 +1548,7 @@ fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPat
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Box(Modifier.size(width = 80.dp, height = 70.dp).background(shell, RoundedCornerShape(30.dp)), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Eye(expression, eyeScale); Eye(expression, eyeScale) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Eye(expression, eyeScale, blinkScale); Eye(expression, eyeScale, blinkScale) }
                         Spacer(Modifier.height(5.dp))
                         Box(Modifier.width(if (expression == "happy") 34.dp else 24.dp).height(mouthHeight.dp)
                             .background(Color(0xFF1689B8), RoundedCornerShape(50)))
@@ -1581,12 +1593,12 @@ private fun requestedCasperAppearance(text: String, current: String): String? {
 }
 
 @Composable
-private fun Eye(expression: String, scale: Float) {
+private fun Eye(expression: String, scale: Float, blink: Float = 1f) {
     Box(
         Modifier.size(
             width = (42 * scale).dp,
             height = (54 * scale).dp
-        ).background(Color(0xFFB9F3FF), RoundedCornerShape(50)),
+        ).graphicsLayer { scaleY = blink }.background(Color(0xFFB9F3FF), RoundedCornerShape(50)),
         contentAlignment = Alignment.Center
     ) {
         Box(Modifier.size(25.dp).background(Color(0xFF087BAF), RoundedCornerShape(50)), contentAlignment = Alignment.TopEnd) {
