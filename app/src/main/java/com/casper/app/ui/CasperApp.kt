@@ -125,7 +125,7 @@ fun CasperApp(vm: CasperViewModel) {
         }
     }
     LaunchedEffect(appearanceMode, state.mood, state.messages.size, avatarEffect) {
-        if (appearanceMode == "auto" && state.avatarPath == null) {
+        if (appearanceMode == "auto" && currentAppearance != "uploaded") {
             currentAppearance = when {
                 avatarEffect == "🌸" || avatarEffect == "🎁💗" -> "flower"
                 avatarEffect == "🍬" -> "candy"
@@ -1497,8 +1497,8 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
                     "mint" -> Color(0xFF1D655F)
                     "flower" -> Color(0xFF75415F)
                     "candy" -> Color(0xFF754A8A)
-                    "gold" -> Color(0xFF80602B)
-                    "night" -> Color(0xFF302B55)
+                    "gold", "sunny" -> Color(0xFF80602B)
+                    "night", "moon" -> Color(0xFF302B55)
                     "comic" -> Color(0xFF70432D)
                     else -> Color(0xFF101722)
                 },
@@ -1528,13 +1528,13 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop
             )
         } ?: Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (appearance in listOf("flower", "candy", "gold", "night", "comic")) {
+            if (appearance in listOf("flower", "candy", "gold", "sunny", "night", "moon", "comic")) {
                 Text(
                     when (appearance) {
                         "flower" -> "🌸"
                         "candy" -> "🍬"
-                        "gold" -> "⭐"
-                        "night" -> "🌙"
+                        "gold", "sunny" -> "⭐"
+                        "night", "moon" -> "🌙"
                         else -> "✨"
                     },
                     fontSize = 18.sp
@@ -1560,7 +1560,7 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
 @Composable
 private fun requestedCasperAppearance(text: String, current: String): String? {
     val normalized = text.trim().lowercase(Locale.ROOT)
-    val changeWords = listOf("غير شكلك", "غيّر شكلك", "بدل شكلك", "بدّل شكلك", "غير مظهرك", "غيّر مظهرك", "اجعل شكلك", "أريدك بشكل", "تحول إلى", "تحوّل إلى", "change your look", "change appearance")
+    val changeWords = listOf("غير شكلك", "غيّر شكلك", "بدل شكلك", "بدّل شكلك", "غير مظهرك", "غيّر مظهرك", "غير المظهر", "غيّر المظهر", "اجعل شكلك", "أريدك بشكل", "تحول إلى", "تحوّل إلى", "change your look", "change appearance")
     if (changeWords.none { normalized.contains(it) }) return null
     return when {
         normalized.contains("أزرق") || normalized.contains("ازرق") || normalized.contains("blue") -> "blue"
