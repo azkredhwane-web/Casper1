@@ -544,7 +544,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         appToken = appToken,
         deviceId = deviceBindingId,
         localInferenceEngine = localInferenceEngine,
-        modelProvider = { localModelManager.installedModels().firstOrNull() }
+        modelProvider = { localModelManager.selectedModel() }
     )
 
     private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String) {
