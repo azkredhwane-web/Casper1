@@ -1606,7 +1606,6 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
         )
     }
 }
-@Composable
 private fun requestedCasperAppearance(text: String, current: String): String? {
     val normalized = text.trim().lowercase(Locale.ROOT)
     val changeWords = listOf("غير شكلك", "غيّر شكلك", "بدل شكلك", "بدّل شكلك", "غير مظهرك", "غيّر مظهرك", "غير المظهر", "غيّر المظهر", "اجعل شكلك", "أريدك بشكل", "تحول إلى", "تحوّل إلى", "change your look", "change appearance")
@@ -1624,6 +1623,7 @@ private fun requestedCasperAppearance(text: String, current: String): String? {
     }
 }
 
+@Composable
 private fun Eye(expression: String, scale: Float) {
     Box(
         Modifier.size(
