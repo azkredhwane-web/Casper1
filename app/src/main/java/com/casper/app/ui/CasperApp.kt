@@ -74,6 +74,11 @@ fun CasperApp(vm: CasperViewModel) {
     var showGames by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
     var showReactions by remember { mutableStateOf(false) }
+    var showAppearance by remember { mutableStateOf(false) }
+    val appearancePrefs = remember(context) { context.getSharedPreferences("casper_appearance", Context.MODE_PRIVATE) }
+    var appearanceMode by remember { mutableStateOf(appearancePrefs.getString("mode", "auto") ?: "auto") }
+    var selectedAppearance by remember { mutableStateOf(appearancePrefs.getString("style", "ghost") ?: "ghost") }
+    var currentAppearance by remember { mutableStateOf(selectedAppearance) }
     var avatarEffect by remember { mutableStateOf("") }
     var botBubble by remember { mutableStateOf("المسني لأتفاعل معك!") }
     var pokeCount by remember { mutableStateOf(0) }
@@ -119,11 +124,79 @@ fun CasperApp(vm: CasperViewModel) {
             avatarEffect = ""
         }
     }
+    LaunchedEffect(appearanceMode, state.mood, state.messages.size, avatarEffect) {
+        if (appearanceMode == "auto" && state.avatarPath == null) {
+            currentAppearance = when {
+                avatarEffect == "🌸" || avatarEffect == "🎁💗" -> "flower"
+                avatarEffect == "🍬" -> "candy"
+                avatarEffect == "🔨" || avatarEffect == "💥" -> "comic"
+                state.mood.contains("فرح") || state.mood.contains("متفاعل") -> "sunny"
+                state.mood.contains("حزن") -> "moon"
+                state.mood.contains("متأمل") || state.mood.contains("قلق") -> "night"
+                else -> listOf("ghost", "blue", "mint")[(state.messages.size + avatarEffect.length) % 3]
+            }
+        }
+    }
     LaunchedEffect(state.messages.size, state.busy, autoSpeak) {
         if (autoSpeak && state.messages.isNotEmpty() && !state.busy) {
             val latest = state.messages.last()
             if (!latest.fromUser && latest.id != -1L) vm.speak(latest.text)
         }
+    }
+    if (showAppearance) {
+        AlertDialog(
+            onDismissRequest = { showAppearance = false },
+            title = { Text("مظهر كاسبر") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("طريقة تغيير المظهر", fontWeight = FontWeight.Bold)
+                    listOf("auto" to "تلقائي حسب الحالة", "ask" to "بطلب المستخدم", "fixed" to "تثبيت مظهر محدد").forEach { (mode, label) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(
+                                selected = appearanceMode == mode,
+                                onClick = {
+                                    appearanceMode = mode
+                                    appearancePrefs.edit().putString("mode", mode).apply()
+                                    if (mode == "fixed") currentAppearance = selectedAppearance
+                                }
+                            )
+                            Text(label, color = Color.White)
+                        }
+                    }
+                    Divider()
+                    Text("اختر الشكل", fontWeight = FontWeight.Bold)
+                    listOf(
+                        "ghost" to "👻 الشبح الأبيض",
+                        "blue" to "💙 الشبح الأزرق",
+                        "mint" to "🟢 الشبح النعناعي",
+                        "flower" to "🌸 الشبح المزهر",
+                        "candy" to "🍬 شبح الحلوى",
+                        "gold" to "⭐ الشبح الذهبي",
+                        "night" to "🌙 الشبح الليلي",
+                        "comic" to "💥 الشبح الكرتوني"
+                    ).forEach { (style, label) ->
+                        TextButton(onClick = {
+                            selectedAppearance = style
+                            currentAppearance = style
+                            appearanceMode = "fixed"
+                            appearancePrefs.edit().putString("style", style).putString("mode", "fixed").apply()
+                            showAppearance = false
+                            botBubble = "اخترت مظهري الجديد! $label"
+                        }) { Text(label, color = Cyan) }
+                    }
+                    if (state.avatarPath != null) {
+                        TextButton(onClick = {
+                            currentAppearance = "uploaded"
+                            selectedAppearance = "uploaded"
+                            appearanceMode = "fixed"
+                            appearancePrefs.edit().putString("style", "uploaded").putString("mode", "fixed").apply()
+                            showAppearance = false
+                        }) { Text("🖼️ العودة إلى صورتي الخاصة", color = Cyan) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("إغلاق") } }
+        )
     }
     if (showReactions) {
         AlertDialog(
@@ -224,7 +297,7 @@ fun CasperApp(vm: CasperViewModel) {
                     }
                     Spacer(Modifier.height(6.dp))
                 }
-                CasperBotFace(demoMood, demoExpression, state.speaking, state.avatarPath, avatarEffect) { x, y ->
+                CasperBotFace(demoMood, demoExpression, state.speaking, if (currentAppearance == "uploaded") state.avatarPath else null, avatarEffect, currentAppearance) { x, y ->
                     val now = System.currentTimeMillis()
                     pokeCount = if (now - lastPokeAt < 2200L) pokeCount + 1 else 1
                     lastPokeAt = now
@@ -246,6 +319,14 @@ fun CasperApp(vm: CasperViewModel) {
                     demoMood = if (pokeCount >= 3) "منزعج" else if (pokeCount == 1) "متفاجئ" else "مرح"
                     demoExpression = reaction.second
                     avatarEffect = reaction.first
+                    if (appearanceMode == "auto") {
+                        currentAppearance = when (place) {
+                            "الرأس" -> "sunny"
+                            "الجانب" -> "flower"
+                            "الوجه" -> "mint"
+                            else -> "blue"
+                        }
+                    }
                     botBubble = reaction.third
                 }
                 Text("أنا كاسبر", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -255,6 +336,9 @@ fun CasperApp(vm: CasperViewModel) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { showReactions = true }) {
                         Text("🎁 تفاعلات كاسبر", color = Cyan)
+                    }
+                    TextButton(onClick = { showAppearance = true }) {
+                        Text("👻 المظهر", color = Cyan)
                     }
                     TextButton(onClick = {
                         demoMood = state.mood
@@ -368,7 +452,20 @@ fun CasperApp(vm: CasperViewModel) {
                 ) {
                     Icon(Icons.Default.Mic, contentDescription = "تحدث إلى كاسبر", tint = Cyan)
                 }
-                IconButton(onClick = { vm.send(input); input = ""; voiceStatus = "" }, enabled = !state.busy && input.isNotBlank()) {
+                IconButton(onClick = {
+                    val requestedStyle = requestedCasperAppearance(input, currentAppearance)
+                    if (requestedStyle != null) {
+                        currentAppearance = requestedStyle
+                        selectedAppearance = requestedStyle
+                        appearanceMode = "ask"
+                        appearancePrefs.edit().putString("style", requestedStyle).putString("mode", "ask").apply()
+                        botBubble = "كما طلبت! غيّرت مظهري. 👻"
+                    } else {
+                        vm.send(input)
+                    }
+                    input = ""
+                    voiceStatus = ""
+                }, enabled = !state.busy && input.isNotBlank()) {
                     Icon(Icons.Default.Send, contentDescription = "إرسال", tint = Cyan)
                 }
             }
@@ -1329,7 +1426,7 @@ private fun CasperDreams(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?, effect: String, onPoke: (Float, Float) -> Unit) {
+private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?, effect: String, appearance: String, onPoke: (Float, Float) -> Unit) {
     val speakingTransition = rememberInfiniteTransition(label = "speaking")
     val mouthHeight by speakingTransition.animateFloat(
         initialValue = 6f,
@@ -1393,7 +1490,20 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
                     onPoke(tap.x / width, tap.y / height)
                 }
             }
-            .background(Color(0xFF101722), RoundedCornerShape(32.dp)),
+            .background(
+                when (appearance) {
+                    "ghost" -> Color(0xFFEAF8FF)
+                    "blue" -> Color(0xFF174C78)
+                    "mint" -> Color(0xFF1D655F)
+                    "flower" -> Color(0xFF75415F)
+                    "candy" -> Color(0xFF754A8A)
+                    "gold" -> Color(0xFF80602B)
+                    "night" -> Color(0xFF302B55)
+                    "comic" -> Color(0xFF70432D)
+                    else -> Color(0xFF101722)
+                },
+                if (appearance == "ghost") RoundedCornerShape(50) else RoundedCornerShape(32.dp)
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (effect.isNotBlank()) {
@@ -1418,6 +1528,18 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop
             )
         } ?: Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (appearance in listOf("flower", "candy", "gold", "night", "comic")) {
+                Text(
+                    when (appearance) {
+                        "flower" -> "🌸"
+                        "candy" -> "🍬"
+                        "gold" -> "⭐"
+                        "night" -> "🌙"
+                        else -> "✨"
+                    },
+                    fontSize = 18.sp
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Eye(expression, eyeScale)
                 Eye(expression, eyeScale)
@@ -1436,6 +1558,23 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
     }
 }
 @Composable
+private fun requestedCasperAppearance(text: String, current: String): String? {
+    val normalized = text.trim().lowercase(Locale.ROOT)
+    val changeWords = listOf("غير شكلك", "غيّر شكلك", "بدل شكلك", "بدّل شكلك", "غير مظهرك", "غيّر مظهرك", "اجعل شكلك", "أريدك بشكل", "تحول إلى", "تحوّل إلى", "change your look", "change appearance")
+    if (changeWords.none { normalized.contains(it) }) return null
+    return when {
+        normalized.contains("أزرق") || normalized.contains("ازرق") || normalized.contains("blue") -> "blue"
+        normalized.contains("نعناع") || normalized.contains("أخضر") || normalized.contains("اخضر") || normalized.contains("mint") -> "mint"
+        normalized.contains("زهرة") || normalized.contains("وردي") || normalized.contains("pink") -> "flower"
+        normalized.contains("حلوى") || normalized.contains("حلو") || normalized.contains("candy") -> "candy"
+        normalized.contains("ذهبي") || normalized.contains("gold") -> "gold"
+        normalized.contains("ليلي") || normalized.contains("بنفسجي") || normalized.contains("night") -> "night"
+        normalized.contains("كرتوني") || normalized.contains("comic") -> "comic"
+        normalized.contains("أبيض") || normalized.contains("ابيض") || normalized.contains("شبح") || normalized.contains("ghost") -> "ghost"
+        else -> listOf("ghost", "blue", "mint", "flower", "candy", "gold", "night", "comic")[(listOf("ghost", "blue", "mint", "flower", "candy", "gold", "night", "comic").indexOf(current).coerceAtLeast(0) + 1) % 8]
+    }
+}
+
 private fun Eye(expression: String, scale: Float) {
     Box(
         Modifier.size(
