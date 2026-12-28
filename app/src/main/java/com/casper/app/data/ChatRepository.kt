@@ -91,7 +91,7 @@ class ChatRepository(
         val model = runCatching { modelProvider() }.getOrNull()
         if (model != null && model.isFile) {
             val generated = runCatching {
-                if (!localInferenceEngine.isLoaded() || !localInferenceEngine.load(model)) {
+                if (!localInferenceEngine.load(model)) {
                     error("تعذر تحميل النموذج المحلي.")
                 }
                 val prompt = buildString {
