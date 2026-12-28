@@ -50,11 +50,12 @@ private fun WorkspaceScreen(onBack: () -> Unit) {
     var files by remember { mutableStateOf(emptyList<File>()) }
     var refresh by remember { mutableIntStateOf(0) }
     var importStatus by remember { mutableStateOf("") }
-    var downloading by remember { mutableStateOf(false) }\n    var selectedModelName by remember { mutableStateOf(modelManager.selectedModel()?.name.orEmpty()) }
+    var downloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadLabel by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val modelManager = remember { LocalModelManager(context) }
+    var selectedModelName by remember { mutableStateOf(modelManager.selectedModel()?.name.orEmpty()) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
