@@ -1,4 +1,3 @@
-
 package com.casper.app.data
 
 import kotlinx.serialization.encodeToString
@@ -53,70 +52,88 @@ class ChatRepository(
             val request = Request.Builder()
                 .url(baseUrl.trimEnd('/') + "/v1/chat")
                 .apply {
-                    if (appToken.isNotBlank()) {
-                        addHeader("X-Casper-Token", appToken)
-                    }
+                    if (appToken.isNotBlank()) addHeader("X-Casper-Token", appToken)
                     addHeader("X-Casper-Device-ID", deviceId)
                 }
-                .post(
-                    payload.toRequestBody(
-                        "application/json; charset=utf-8".toMediaType()
-                    )
-                )
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
 
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("Server returned ${response.code}")
-                }
-
+                if (!response.isSuccessful) error("Server returned ${response.code}")
                 val result = json.decodeFromString<ChatResponse>(
                     response.body?.string() ?: error("Empty response")
                 )
-
                 if (result.source == "local" && imageData == null) {
-                    localBrain.answer(
-                        message,
-                        conversationId,
-                        memory,
-                        history
-                    )
+                    localAnswer(message, conversationId, memory, history, personality, taskMode)
                 } else {
                     result
                 }
             }
         } catch (exception: Exception) {
-            if (imageData != null) {
-                throw exception
-            }
-
-            localBrain.answer(
-                message,
-                conversationId,
-                memory,
-                history
-            )
+            if (imageData != null) throw exception
+            localAnswer(message, conversationId, memory, history, personality, taskMode)
         }
     }
 
-    fun generateImage(prompt: String): String {
-        val payload = json.encodeToString(
-            ImageGenerationRequest(prompt)
-        )
+    /**
+     * Prefer genuine on-device generation whenever a valid GGUF model is installed.
+     * The rule-based LocalBrain remains a small safety net for devices without a
+     * compatible native runtime or installed model.
+     */
+    private fun localAnswer(
+        message: String,
+        conversationId: String,
+        memory: List<String>,
+        history: List<ChatTurn>,
+        personality: String,
+        taskMode: String
+    ): ChatResponse {
+        val model = runCatching { modelProvider() }.getOrNull()
+        if (model != null && model.isFile) {
+            val generated = runCatching {
+                if (!localInferenceEngine.isLoaded() || !localInferenceEngine.load(model)) {
+                    error("تعذر تحميل النموذج المحلي.")
+                }
+                val prompt = buildString {
+                    appendLine("أنت كاسبر، مساعد محلي يعمل على الهاتف.")
+                    appendLine(personality)
+                    appendLine("أجب بالعربية الطبيعية، وافهم الرسالة الحالية في سياق الحوار.")
+                    appendLine("لا تستخدم ترحيباً أو تعريفاً ثابتاً إلا إذا طلب المستخدم ذلك.")
+                    appendLine("لا تكرر إجابة سابقة. إذا لم تعرف، صرّح بذلك ولا تختلق معلومات.")
+                    appendLine("اجعل الرد مركزاً ومفيداً، واسأل سؤالاً واحداً فقط عند الحاجة.")
+                    appendLine("وضع المهمة: $taskMode")
+                    if (memory.isNotEmpty()) {
+                        appendLine("معلومات محفوظة بطلب المستخدم:")
+                        memory.takeLast(20).forEach { appendLine("- $it") }
+                    }
+                    appendLine("سياق المحادثة:")
+                    history.takeLast(12).forEach { turn ->
+                        val speaker = if (turn.role == "user") "المستخدم" else "كاسبر"
+                        appendLine("$speaker: ${turn.content.take(1800)}")
+                    }
+                    appendLine("المستخدم: $message")
+                    append("كاسبر:")
+                }
+                localInferenceEngine.generate(prompt, 192).trim()
+            }.getOrNull()?.takeIf { it.isNotBlank() }
 
+            if (generated != null) {
+                return ChatResponse(generated, "local_model", conversationId, "متفاعل")
+            }
+        }
+
+        return localBrain.answer(message, conversationId, memory, history)
+    }
+
+    fun generateImage(prompt: String): String {
+        val payload = json.encodeToString(ImageGenerationRequest(prompt))
         val request = Request.Builder()
             .url(baseUrl.trimEnd('/') + "/v1/images/generate")
             .apply {
-                if (appToken.isNotBlank()) {
-                    addHeader("X-Casper-Token", appToken)
-                }
+                if (appToken.isNotBlank()) addHeader("X-Casper-Token", appToken)
                 addHeader("X-Casper-Device-ID", deviceId)
             }
-            .post(
-                payload.toRequestBody(
-                    "application/json; charset=utf-8".toMediaType()
-                )
-            )
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
         val imageClient = OkHttpClient.Builder()
@@ -126,43 +143,28 @@ class ChatRepository(
             .build()
 
         return imageClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                error("Image generation server returned ${response.code}")
-            }
-
+            if (!response.isSuccessful) error("Image generation server returned ${response.code}")
             json.decodeFromString<ImageGenerationResponse>(
-                response.body?.string() ?: error("Empty image response")
+                response.body?.string() ?: error("Empty response")
             ).imageData
         }
     }
 
     fun translate(text: String): String {
-        val payload = json.encodeToString(
-            TranslationRequest(text)
-        )
-
+        val payload = json.encodeToString(TranslationRequest(text))
         val request = Request.Builder()
             .url(baseUrl.trimEnd('/') + "/v1/translate")
             .apply {
-                if (appToken.isNotBlank()) {
-                    addHeader("X-Casper-Token", appToken)
-                }
+                if (appToken.isNotBlank()) addHeader("X-Casper-Token", appToken)
                 addHeader("X-Casper-Device-ID", deviceId)
             }
-            .post(
-                payload.toRequestBody(
-                    "application/json; charset=utf-8".toMediaType()
-                )
-            )
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
         return client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                error("Translation server returned ${response.code}")
-            }
-
+            if (!response.isSuccessful) error("Translation server returned ${response.code}")
             json.decodeFromString<TranslationResponse>(
-                response.body?.string() ?: error("Empty translation response")
+                response.body?.string() ?: error("Empty response")
             ).text
         }
     }
