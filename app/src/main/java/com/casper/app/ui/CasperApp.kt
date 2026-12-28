@@ -85,7 +85,7 @@ fun CasperApp(vm: CasperViewModel) {
     var lastPokeAt by remember { mutableStateOf(0L) }
     var lastActivityAt by remember { mutableStateOf(System.currentTimeMillis()) }
     var lastAutonomousAt by remember { mutableStateOf(0L) }
-    var autonomousCycle by remember { mutableIntStateOf(0) }
+    var autonomousCycle by remember { mutableStateOf(0) }
     var demoExpression by remember { mutableStateOf(state.expression) }
     var demoMood by remember { mutableStateOf(state.mood) }
 
@@ -130,9 +130,12 @@ fun CasperApp(vm: CasperViewModel) {
     LaunchedEffect(appearanceMode, state.mood, state.messages.size, avatarEffect) {
         if (appearanceMode == "auto" && currentAppearance != "uploaded") {
             currentAppearance = when {
-                avatarEffect == "🌸" || avatarEffect == "🎁💗" -> "flower"
+                avatarEffect == "🌸" || avatarEffect == "🎁💗" || avatarEffect == "✨" -> "flower"
                 avatarEffect == "🍬" -> "candy"
                 avatarEffect == "🔨" || avatarEffect == "💥" -> "comic"
+                avatarEffect == "😊" -> "sunny"
+                avatarEffect == "🤔" -> "night"
+                avatarEffect == "😌" -> "mint"
                 state.mood.contains("فرح") || state.mood.contains("متفاعل") -> "sunny"
                 state.mood.contains("حزن") -> "moon"
                 state.mood.contains("متأمل") || state.mood.contains("قلق") -> "night"
