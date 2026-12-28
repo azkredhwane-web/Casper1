@@ -339,6 +339,14 @@ fun CasperApp(vm: CasperViewModel) {
                                 showMainMenu = false
                                 context.startActivity(Intent(context, CasperMonitorActivity::class.java))
                             })
+                            DropdownMenuItem(text = { Text("قطع الاتصال السحابي") }, onClick = {
+                                vm.disconnectCloud(); showMainMenu = false
+                                Toast.makeText(context, "تم إيقاف الاتصال السحابي؛ سيبقى الوضع المحلي متاحاً.", Toast.LENGTH_SHORT).show()
+                            })
+                            DropdownMenuItem(text = { Text("إعادة الاتصال السحابي") }, onClick = {
+                                val restored = vm.reconnectCloud(); showMainMenu = false
+                                Toast.makeText(context, if (restored) "تم تفعيل الاتصال؛ سيُستخدم عند إرسال الرسالة التالية." else "أدخل عنوان الخادم أولاً من الأدوات.", Toast.LENGTH_SHORT).show()
+                            })
                             DropdownMenuItem(text = { Text("المظهر والتفاعلات") }, onClick = {
                                 showMainMenu = false; showAppearance = true
                             })
@@ -1490,135 +1498,57 @@ private fun CasperDreams(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?, effect: String, appearance: String, onPoke: (Float, Float) -> Unit) {
+fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?, effect: String, appearance: String, onPoke: (Float, Float) -> Unit) {
     val speakingTransition = rememberInfiniteTransition(label = "speaking")
-    val mouthHeight by speakingTransition.animateFloat(
-        initialValue = 6f,
-        targetValue = if (speaking) 14f else 8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(220, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "mouth"
-    )
-    val eyeScale by animateFloatAsState(
-        targetValue = when (expression) {
-            "thinking", "dizzy" -> 0.72f
-            "surprised" -> 1.16f
-            else -> 1f
-        },
-        animationSpec = tween(260),
-        label = "eyes"
-    )
-    val reactionRotation by animateFloatAsState(
-        targetValue = when (effect) {
-            "🔨", "💥" -> -9f
-            "😂", "😠", "😵" -> 7f
-            else -> 0f
-        },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "reaction-rotation"
-    )
-    val reactionScale by animateFloatAsState(
-        targetValue = if (effect in listOf("🔨", "💥", "🎁💗", "🥚")) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "reaction-scale"
-    )
-    val effectScale by animateFloatAsState(
-        targetValue = if (effect.isBlank()) 0.65f else 1.12f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium),
-        label = "effect-scale"
-    )
-    val bob by speakingTransition.animateFloat(
-        initialValue = -2f,
-        targetValue = 2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (speaking) 220 else 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "idle-bob"
-    )
-    Box(
-        Modifier
-            .offset(y = bob.dp)
-            .graphicsLayer {
-                rotationZ = reactionRotation
-                scaleX = reactionScale
-                scaleY = reactionScale
-            }
-            .size(116.dp)
-            .pointerInput(Unit) {
-                detectTapGestures { tap ->
-                    val width = size.width.coerceAtLeast(1).toFloat()
-                    val height = size.height.coerceAtLeast(1).toFloat()
-                    onPoke(tap.x / width, tap.y / height)
+    val mouthHeight by speakingTransition.animateFloat(initialValue = 5f, targetValue = if (speaking) 13f else 7f,
+        animationSpec = infiniteRepeatable(tween(220, easing = LinearEasing), repeatMode = RepeatMode.Reverse), label = "mouth")
+    val eyeScale by animateFloatAsState(targetValue = when (expression) { "thinking", "dizzy" -> 0.72f; "surprised" -> 1.16f; else -> 1f },
+        animationSpec = tween(260), label = "eyes")
+    val reactionRotation by animateFloatAsState(targetValue = when (effect) { "🔨", "💥" -> -9f; "😂", "😠", "😵" -> 7f; else -> 0f },
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow), label = "reaction-rotation")
+    val bob by speakingTransition.animateFloat(initialValue = -2f, targetValue = 2f,
+        animationSpec = infiniteRepeatable(tween(if (speaking) 220 else 1100, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse), label = "idle-bob")
+    val shell = when (appearance) {
+        "blue" -> Color(0xFFBDEBFF); "mint" -> Color(0xFFC8F4E5); "flower" -> Color(0xFFFFD9EA)
+        "candy" -> Color(0xFFEAD7FF); "gold", "sunny" -> Color(0xFFFFE7B2); "night", "moon" -> Color(0xFFDCD8FF)
+        "comic" -> Color(0xFFFFD9C2); else -> Color(0xFFEAF8FF)
+    }
+    Box(Modifier.offset(y = bob.dp).graphicsLayer { rotationZ = reactionRotation }.size(width = 132.dp, height = 176.dp)
+        .pointerInput(Unit) { detectTapGestures { tap ->
+            onPoke(tap.x / size.width.coerceAtLeast(1).toFloat(), tap.y / size.height.coerceAtLeast(1).toFloat())
+        } }, contentAlignment = Alignment.Center) {
+        if (avatarPath != null) {
+            AsyncImage(model = File(avatarPath), contentDescription = "الصورة الشخصية لكاسبر",
+                modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Box(Modifier.size(width = 94.dp, height = 82.dp).background(shell, RoundedCornerShape(34.dp)), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) { Eye(expression, eyeScale); Eye(expression, eyeScale) }
+                        Spacer(Modifier.height(5.dp))
+                        Box(Modifier.width(if (expression == "happy") 34.dp else 24.dp).height(mouthHeight.dp)
+                            .background(Color(0xFF1689B8), RoundedCornerShape(50)))
+                    }
+                    if (appearance in listOf("flower", "candy", "gold", "sunny", "night", "moon", "comic")) {
+                        Text(when (appearance) { "flower" -> "🌸"; "candy" -> "🍬"; "gold", "sunny" -> "⭐"; "night", "moon" -> "🌙"; else -> "✨" },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(3.dp), fontSize = 15.sp)
+                    }
+                }
+                Spacer(Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(Modifier.width(13.dp).height(37.dp).background(shell, RoundedCornerShape(12.dp)))
+                    Box(Modifier.width(61.dp).height(43.dp).background(shell, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+                        Text("✦", color = Color(0xFF1689B8), fontSize = 18.sp)
+                    }
+                    Box(Modifier.width(13.dp).height(37.dp).background(shell, RoundedCornerShape(12.dp)))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.width(17.dp).height(20.dp).background(shell, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)))
+                    Box(Modifier.width(17.dp).height(20.dp).background(shell, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)))
                 }
             }
-            .background(
-                when (appearance) {
-                    "ghost" -> Color(0xFFEAF8FF)
-                    "blue" -> Color(0xFF174C78)
-                    "mint" -> Color(0xFF1D655F)
-                    "flower" -> Color(0xFF75415F)
-                    "candy" -> Color(0xFF754A8A)
-                    "gold", "sunny" -> Color(0xFF80602B)
-                    "night", "moon" -> Color(0xFF302B55)
-                    "comic" -> Color(0xFF70432D)
-                    else -> Color(0xFF101722)
-                },
-                if (appearance == "ghost") RoundedCornerShape(50) else RoundedCornerShape(32.dp)
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        if (effect.isNotBlank()) {
-            Text(
-                effect,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .graphicsLayer {
-                        scaleX = effectScale
-                        scaleY = effectScale
-                        rotationZ = reactionRotation * 1.5f
-                    },
-                fontSize = 30.sp
-            )
         }
-        avatarPath?.let { path ->
-            AsyncImage(
-                model = File(path),
-                contentDescription = "الصورة الشخصية المتحركة لكاسبر",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-            )
-        } ?: Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (appearance in listOf("flower", "candy", "gold", "sunny", "night", "moon", "comic")) {
-                Text(
-                    when (appearance) {
-                        "flower" -> "🌸"
-                        "candy" -> "🍬"
-                        "gold", "sunny" -> "⭐"
-                        "night", "moon" -> "🌙"
-                        else -> "✨"
-                    },
-                    fontSize = 18.sp
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Eye(expression, eyeScale)
-                Eye(expression, eyeScale)
-            }
-            Spacer(Modifier.height(18.dp))
-            Text("✦", color = Cyan, fontSize = 16.sp)
-        }
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = if (avatarPath == null) 32.dp else 18.dp)
-                .width(if (expression == "happy") 46.dp else 34.dp)
-                .height(mouthHeight.dp)
-                .background(Cyan.copy(alpha = 0.82f), RoundedCornerShape(50))
-        )
+        if (effect.isNotBlank()) Text(effect, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp), fontSize = 27.sp)
     }
 }
 private fun requestedCasperAppearance(text: String, current: String): String? {
