@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeUp
@@ -98,6 +99,9 @@ fun CasperApp(vm: CasperViewModel) {
     var demoExpression by remember { mutableStateOf(state.expression) }
     var demoMood by remember { mutableStateOf(state.mood) }
 
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importAttachment(uri)
+    }
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val recognized = result.data
@@ -552,6 +556,12 @@ fun CasperApp(vm: CasperViewModel) {
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
                     decorationBox = { inner -> if (input.isEmpty()) Text("اكتب لكاسبر…", color = Color.Gray); inner() }
                 )
+                IconButton(
+                    onClick = { attachmentPicker.launch(arrayOf("*/*")) },
+                    enabled = !state.busy
+                ) {
+                    Icon(Icons.Default.AttachFile, contentDescription = "إرفاق ملف أو صورة أو فيديو", tint = Cyan)
+                }
                 IconButton(
                     onClick = {
                         if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
