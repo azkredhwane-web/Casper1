@@ -7,7 +7,7 @@ on:
         required: false
         type: string
   push:
-    branches: [ main, master, casper-local-first-port-20261228 ]
+    branches: [ main, master, casper-local-first-port-20261228, casper-next-attachments-safe-update ]
 permissions:
   contents: write
   actions: read
