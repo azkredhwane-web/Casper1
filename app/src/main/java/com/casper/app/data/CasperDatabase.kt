@@ -25,6 +25,19 @@ data class ChatMessageEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "chat_attachments")
+data class ChatAttachmentEntity(
+    @PrimaryKey val id: String,
+    val conversationId: String,
+    val messageId: Long? = null,
+    val displayName: String,
+    val mimeType: String,
+    val localPath: String,
+    val sizeBytes: Long,
+    val kind: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "saved_memories")
 data class SavedMemoryEntity(
     @PrimaryKey val fact: String,
@@ -57,6 +70,18 @@ interface CasperDao {
     @Query("SELECT imagePath FROM chat_messages WHERE conversationId = :conversationId AND imagePath IS NOT NULL")
     suspend fun getConversationImages(conversationId: String): List<String>
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttachment(attachment: ChatAttachmentEntity)
+
+    @Query("SELECT * FROM chat_attachments WHERE conversationId = :conversationId ORDER BY createdAt, id")
+    fun observeAttachments(conversationId: String): Flow<List<ChatAttachmentEntity>>
+
+    @Query("SELECT * FROM chat_attachments WHERE conversationId = :conversationId ORDER BY createdAt, id")
+    suspend fun getAttachments(conversationId: String): List<ChatAttachmentEntity>
+
+    @Query("DELETE FROM chat_attachments WHERE id = :id")
+    suspend fun deleteAttachment(id: String)
+
     @Query("SELECT * FROM saved_memories ORDER BY createdAt, fact")
     suspend fun getMemories(): List<SavedMemoryEntity>
 
@@ -80,8 +105,8 @@ interface CasperDao {
 }
 
 @Database(
-    entities = [ChatMessageEntity::class, SavedMemoryEntity::class, MiniAppEntity::class],
-    version = 3,
+    entities = [ChatMessageEntity::class, ChatAttachmentEntity::class, SavedMemoryEntity::class, MiniAppEntity::class],
+    version = 4,
     exportSchema = false
 )
 abstract class CasperDatabase : RoomDatabase() {
@@ -103,10 +128,27 @@ abstract class CasperDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS chat_attachments (" +
+                        "id TEXT NOT NULL PRIMARY KEY, conversationId TEXT NOT NULL, " +
+                        "messageId INTEGER, displayName TEXT NOT NULL, mimeType TEXT NOT NULL, " +
+                        "localPath TEXT NOT NULL, sizeBytes INTEGER NOT NULL, kind TEXT NOT NULL, " +
+                        "createdAt INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_chat_attachments_conversationId " +
+                        "ON chat_attachments(conversationId)"
+                )
+            }
+        }
+
         fun create(context: Context): CasperDatabase =
             Room.databaseBuilder(context, CasperDatabase::class.java, "casper.db")
                 .addMigrations(MIGRATION_1_2)
                 .addMigrations(MIGRATION_2_3)
+                .addMigrations(MIGRATION_3_4)
                 .build()
     }
 }
