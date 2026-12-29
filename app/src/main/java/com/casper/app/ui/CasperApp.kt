@@ -546,13 +546,13 @@ fun CasperApp(vm: CasperViewModel) {
                 Text("مالك التطبيق: رضوان علي زروقي", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
             }
             Spacer(Modifier.height(2.dp))
-            if (!showDreams && state.attachments.isNotEmpty()) {
+            if (!showDreams && state.attachments.any { it.messageId == null }) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    state.attachments.forEach { attachment ->
+                    state.attachments.filter { it.messageId == null }.forEach { attachment ->
                         Row(
                             Modifier.background(Panel, RoundedCornerShape(12.dp)).padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -623,7 +623,7 @@ fun CasperApp(vm: CasperViewModel) {
                     }
                     input = ""
                     voiceStatus = ""
-                }, enabled = !state.busy && input.isNotBlank()) {
+                }, enabled = !state.busy && (input.isNotBlank() || state.attachments.any { it.messageId == null })) {
                     Icon(Icons.Default.Send, contentDescription = "إرسال", tint = Cyan)
                 }
             }
