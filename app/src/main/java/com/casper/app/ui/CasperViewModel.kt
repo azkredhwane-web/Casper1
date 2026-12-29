@@ -156,6 +156,9 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 _state.value = _state.value.copy(messages = messages)
             }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            initialization.await()
             dao.observeAttachments(session).collect { attachments ->
                 _state.value = _state.value.copy(attachments = attachments)
             }
