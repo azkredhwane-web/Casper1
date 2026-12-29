@@ -63,7 +63,7 @@ interface CasperDao {
     suspend fun getRecentMessages(conversationId: String, limit: Int): List<ChatMessageEntity>
 
     @Insert
-    suspend fun insertMessage(message: ChatMessageEntity)
+    suspend fun insertMessage(message: ChatMessageEntity): Long
 
     @Query("DELETE FROM chat_messages WHERE conversationId = :conversationId")
     suspend fun clearConversation(conversationId: String)
@@ -73,6 +73,9 @@ interface CasperDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAttachment(attachment: ChatAttachmentEntity)
+
+    @Query("UPDATE chat_attachments SET messageId = :messageId WHERE conversationId = :conversationId AND id IN (:attachmentIds)")
+    suspend fun attachToMessage(conversationId: String, attachmentIds: List<String>, messageId: Long)
 
     @Query("SELECT * FROM chat_attachments WHERE conversationId = :conversationId ORDER BY createdAt, id")
     fun observeAttachments(conversationId: String): Flow<List<ChatAttachmentEntity>>
