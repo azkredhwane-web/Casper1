@@ -1158,7 +1158,7 @@ private fun CasperDreams(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?) {
+fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?) {
     val speakingTransition = rememberInfiniteTransition(label = "speaking")
     val mouthHeight by speakingTransition.animateFloat(
         initialValue = 6f,
