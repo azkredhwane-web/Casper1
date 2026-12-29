@@ -159,7 +159,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         // Only accept a complete, explicit voice-setting command.
         // Do not scan arbitrary chat text: for example, "اذكر" contains "ذكر".
         val match = Regex(
-            """^(?:من فضلك\\s*)?(?:اجعل|اجعلي|غيّر|غير|بدّل|بدل|أريد|اريد|اختر|استعمل|استخدم)\\s+(?:(?:صوتك|الصوت|صوت)\\s+)?(أنثى|أنثوية|أنثوياً|امرأة|ذكر|ذكراً|رجلاً|رجولي|ثنائي)(?:\\s*[.!؟،])?$"""
+            """^(?:من فضلك\s*)?(?:اجعل|اجعلي|غيّر|غير|بدّل|بدل|أريد|اريد|اختر|استعمل|استخدم)\s+(?:(?:صوتك|الصوت|صوت)\s+)?(أنثى|أنثوية|أنثوياً|امرأة|ذكر|ذكراً|رجلاً|رجولي|ثنائي)(?:\s*[.!؟،])?$"""
         ).matchEntire(text.trim()) ?: return null
         return when (match.groupValues[1]) {
             "أنثى", "أنثوية", "أنثوياً", "امرأة" -> "أنثى"
