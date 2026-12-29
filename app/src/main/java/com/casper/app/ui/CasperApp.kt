@@ -67,6 +67,8 @@ fun CasperApp(vm: CasperViewModel) {
     var showTools by remember { mutableStateOf(false) }
     var showGames by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
+    var showChat by remember { mutableStateOf(false) }
+    var showGemi by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Row(
@@ -75,6 +77,9 @@ fun CasperApp(vm: CasperViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("CASPER", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                TextButton(onClick = { showChat = false; showGemi = false; showTools = false; showDreams = false; showGames = false; showTemplates = false }) { Text("الغرفة", color = Cyan) }
+                TextButton(onClick = { showChat = true; showGemi = false; showTools = false; showDreams = false; showGames = false; showTemplates = false }) { Text("الدردشة", color = Cyan) }
+                TextButton(onClick = { showGemi = true; showChat = false; showTools = false; showDreams = false; showGames = false; showTemplates = false }) { Text("GEMI", color = Cyan) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
                         showDreams = !showDreams
@@ -112,18 +117,10 @@ fun CasperApp(vm: CasperViewModel) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(24.dp)).padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CasperBotFace(state.mood, state.expression, state.speaking, state.avatarPath)
-                Text("أنا كاسبر", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("لدي رأيي الخاص… ولن أوافقك دائماً", color = Color.LightGray, fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("الحالة: ${state.mood}", color = Cyan, fontSize = 12.sp)
-            }
             Spacer(Modifier.height(12.dp))
-            if (showDreams) {
+            if (showGemi) {
+                CasperGemiWorkbench(onAsk = { prompt, mode -> showGemi = false; showChat = true; vm.sendInMode(prompt, mode) }, modifier = Modifier.weight(1f))
+            } else if (showDreams) {
                 CasperDreams(Modifier.weight(1f))
             } else if (showTools) {
                 CasperTools(
@@ -178,23 +175,26 @@ fun CasperApp(vm: CasperViewModel) {
                         vm.send(prompt)
                     }
                 )
-            } else {
+            } else if (showChat) {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = false, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.messages, key = { it.id }) {
                         MessageBubble(it) {
-                            if (!vm.speak(it.text)) {
-                                Toast.makeText(
-                                    context,
-                                    "محرك النطق العربي غير جاهز أو غير متوفر.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                            if (!vm.speak(it.text)) Toast.makeText(context, "محرك النطق العربي غير جاهز أو غير متوفر.", Toast.LENGTH_SHORT).show()
                         }
                     }
                     if (state.busy) item { Text("كاسبر يفكر…", color = Cyan, modifier = Modifier.padding(8.dp)) }
                 }
+            } else {
+                CasperVirtualRoom(
+                    mood = state.mood, expression = state.expression, speaking = state.speaking, avatarPath = state.avatarPath,
+                    onOpenChat = { showChat = true },
+                    onOpenGemi = { showGemi = true },
+                    onOpenTools = { showTools = true },
+                    onOpenGames = { showGames = true },
+                    onOpenSettings = { showTools = true }
+                )
             }
-            if (!showDreams) Row(
+            if (showChat) Row(
                 Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
