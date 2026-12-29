@@ -155,6 +155,20 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun parseVoiceCommand(text: String): String? {
+        // Only accept a complete, explicit voice-setting command.
+        // Do not scan arbitrary chat text: for example, "اذكر" contains "ذكر".
+        val match = Regex(
+            """^(?:من فضلك\\s*)?(?:اجعل|اجعلي|غيّر|غير|بدّل|بدل|أريد|اريد|اختر|استعمل|استخدم)\\s+(?:(?:صوتك|الصوت|صوت)\\s+)?(أنثى|أنثوية|أنثوياً|امرأة|ذكر|ذكراً|رجلاً|رجولي|ثنائي)(?:\\s*[.!؟،])?$"""
+        ).matchEntire(text.trim()) ?: return null
+        return when (match.groupValues[1]) {
+            "أنثى", "أنثوية", "أنثوياً", "امرأة" -> "أنثى"
+            "ذكر", "ذكراً", "رجلاً", "رجولي" -> "ذكر"
+            "ثنائي" -> "ثنائي"
+            else -> null
+        }
+    }
+
     fun send(text: String) {
         val clean = text.trim()
         when {
@@ -179,21 +193,13 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
         }
-        val hasFemale = clean.contains("أنثى") || clean.contains("أنثوية") || clean.contains("امرأة")
-        val hasMale = clean.contains("ذكر") || clean.contains("رجولة") || clean.contains("رجل")
-        if (hasFemale || hasMale || clean.contains("ثنائي")) {
-            val profile = if (clean.contains("ثنائي") || (hasFemale && hasMale)) {
-                "ثنائي"
-            } else if (hasFemale) {
-                "أنثى"
-            } else {
-                "ذكر"
-            }
-            setVoiceProfile(profile)
-            val confirmation = if (profile == "ثنائي") {
+        val voiceCommand = parseVoiceCommand(clean)
+        if (voiceCommand != null) {
+            setVoiceProfile(voiceCommand)
+            val confirmation = if (voiceCommand == "ثنائي") {
                 "فعّلت وضع الصوت الثنائي: أنثى وذكر بالتناوب."
             } else {
-                "فعّلت صوت $profile دون تغيير أوامر الشخصية أو الأسلوب."
+                "فعّلت صوت $voiceCommand دون تغيير أوامر الشخصية أو الأسلوب."
             }
             _state.value = _state.value.copy(
                 messages = _state.value.messages + ChatMessage(
@@ -203,9 +209,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     "local"
                 )
             )
-            if (clean.matches(Regex("^(أريد |اجعل |استعمل |اختر )?(صوت)?.*(أنثى|ذكر|ثنائي).*$"))) {
-                return
-            }
+            return
         }
         if (clean.startsWith("أنشئ تطبيق")) {
             val name = clean
