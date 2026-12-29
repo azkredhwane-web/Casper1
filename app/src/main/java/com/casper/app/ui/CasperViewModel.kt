@@ -178,13 +178,11 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
 
     fun importAttachment(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
-            var imported: ChatAttachmentEntity? = null
             try {
                 initialization.await()
-                imported = attachmentStore.import(uri, session)
-                dao.insertAttachment(imported)
+                val attachment = attachmentStore.import(uri, session)
+                dao.insertAttachment(attachment)
             } catch (error: Exception) {
-                imported?.let { File(it.localPath).delete() }
                 Log.e("CasperViewModel", "Attachment import failed", error)
                 _state.value = _state.value.copy(
                     screenText = "تعذر حفظ المرفق: ${error.message ?: "خطأ غير معروف"}"
