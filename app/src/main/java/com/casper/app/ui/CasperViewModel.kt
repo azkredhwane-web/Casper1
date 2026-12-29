@@ -60,7 +60,8 @@ data class CasperState(
     val voiceName: String = "افتراضي",
     val voiceProfile: String = "ثنائي",
     val screenText: String = "",
-    val miniApps: List<MiniAppEntity> = emptyList()
+    val miniApps: List<MiniAppEntity> = emptyList(),
+    val attachments: List<ChatAttachmentEntity> = emptyList()
 )
 
 class CasperViewModel(app: Application) : AndroidViewModel(app) {
@@ -155,6 +156,9 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 _state.value = _state.value.copy(messages = messages)
             }
+            dao.observeAttachments(session).collect { attachments ->
+                _state.value = _state.value.copy(attachments = attachments)
+            }
         }
     }
 
@@ -174,29 +178,27 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
 
     fun importAttachment(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
+            var imported: ChatAttachmentEntity? = null
             try {
                 initialization.await()
-                val attachment = attachmentStore.import(uri, session)
-                dao.insertAttachment(attachment)
-                _state.value = _state.value.copy(
-                    messages = _state.value.messages + ChatMessage(
-                        System.currentTimeMillis(),
-                        "حُفظ المرفق محلياً: ${attachment.displayName} (يمكن ربطه بالرسالة وتحليل محتواه في المرحلة التالية).",
-                        false,
-                        "local"
-                    )
-                )
+                imported = attachmentStore.import(uri, session)
+                dao.insertAttachment(imported)
             } catch (error: Exception) {
+                imported?.let { File(it.localPath).delete() }
                 Log.e("CasperViewModel", "Attachment import failed", error)
                 _state.value = _state.value.copy(
-                    messages = _state.value.messages + ChatMessage(
-                        System.currentTimeMillis(),
-                        "تعذر حفظ المرفق: ${error.message ?: "خطأ غير معروف"}",
-                        false,
-                        "local"
-                    )
+                    screenText = "تعذر حفظ المرفق: ${error.message ?: "خطأ غير معروف"}"
                 )
             }
+        }
+    }
+
+    fun removeAttachment(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            initialization.await()
+            val attachment = dao.getAttachments(session).firstOrNull { it.id == id } ?: return@launch
+            runCatching { File(attachment.localPath).delete() }
+            dao.deleteAttachment(id)
         }
     }
 
@@ -772,6 +774,12 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             initialization.await()
             dao.getConversationImages(session).forEach { path ->
                 if (!File(path).delete()) Log.w("CasperViewModel", "Unable to delete local image file")
+            }
+            dao.getAttachments(session).forEach { attachment ->
+                if (!File(attachment.localPath).delete()) {
+                    Log.w("CasperViewModel", "Unable to delete local attachment file")
+                }
+                dao.deleteAttachment(attachment.id)
             }
             dao.clearConversation(session)
         }
