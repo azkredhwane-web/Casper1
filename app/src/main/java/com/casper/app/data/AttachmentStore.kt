@@ -22,7 +22,7 @@ class AttachmentStore(private val context: Context) {
         val resolver = context.contentResolver
         val mime = resolver.getType(uri)?.lowercase() ?: "application/octet-stream"
         val displayName = queryDisplayName(uri).ifBlank { "attachment" }
-            .replace(Regex("[\\\\/:*?\\"<>|]"), "_")
+            .replace("/", "_").replace("\\", "_").replace(":", "_").replace("*", "_").replace("?", "_").replace("\"", "_").replace("<", "_").replace(">", "_").replace("|", "_")
             .take(180)
         val directory = File(context.filesDir, "casper_attachments")
         check(directory.exists() || directory.mkdirs()) { "تعذر إنشاء مجلد المرفقات" }
