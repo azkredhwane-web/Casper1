@@ -546,6 +546,31 @@ fun CasperApp(vm: CasperViewModel) {
                 Text("مالك التطبيق: رضوان علي زروقي", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
             }
             Spacer(Modifier.height(2.dp))
+            if (!showDreams && state.attachments.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    state.attachments.forEach { attachment ->
+                        Row(
+                            Modifier.background(Panel, RoundedCornerShape(12.dp)).padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${attachment.displayName} · ${(attachment.sizeBytes / 1024L).coerceAtLeast(1)} KB",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                            TextButton(
+                                onClick = { vm.removeAttachment(attachment.id) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) { Text("إزالة", color = Cyan, fontSize = 11.sp) }
+                        }
+                    }
+                }
+            }
             if (!showDreams) Row(
                 Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
