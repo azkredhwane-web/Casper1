@@ -17,6 +17,8 @@ import com.casper.app.data.CasperDatabase
 import com.casper.app.BuildConfig
 import com.casper.app.data.ChatMessage
 import com.casper.app.data.ChatMessageEntity
+import com.casper.app.data.ChatAttachmentEntity
+import com.casper.app.data.AttachmentStore
 import com.casper.app.data.ChatRepository
 import com.casper.app.data.ChatTurn
 import com.casper.app.data.LocalInferenceEngine
@@ -69,6 +71,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val voicePrefs = app.getSharedPreferences("casper_voice", android.content.Context.MODE_PRIVATE)
     private val database = CasperDatabase.create(app)
     private val dao = database.casperDao()
+    private val attachmentStore = AttachmentStore(app)
     val deviceBindingId = DeviceIdentity.hashedAndroidId(app)
     private val memory = mutableListOf<String>()
     private var speechReady = false
@@ -166,6 +169,34 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             "ذكر", "ذكراً", "رجلاً", "رجولي" -> "ذكر"
             "ثنائي" -> "ثنائي"
             else -> null
+        }
+    }
+
+    fun importAttachment(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                initialization.await()
+                val attachment = attachmentStore.import(uri, session)
+                dao.insertAttachment(attachment)
+                _state.value = _state.value.copy(
+                    messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(),
+                        "حُفظ المرفق محلياً: ${attachment.displayName} (يمكن ربطه بالرسالة وتحليل محتواه في المرحلة التالية).",
+                        false,
+                        "local"
+                    )
+                )
+            } catch (error: Exception) {
+                Log.e("CasperViewModel", "Attachment import failed", error)
+                _state.value = _state.value.copy(
+                    messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(),
+                        "تعذر حفظ المرفق: ${error.message ?: "خطأ غير معروف"}",
+                        false,
+                        "local"
+                    )
+                )
+            }
         }
     }
 
