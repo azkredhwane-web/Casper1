@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.casper.app.data.ChatMessage
+import com.casper.app.data.ChatAttachmentEntity
 import com.casper.app.workspace.CasperWorkspaceActivity
 import com.casper.app.search.CasperSearchActivity
 import com.casper.app.monitor.CasperMonitorActivity
@@ -518,7 +519,7 @@ fun CasperApp(vm: CasperViewModel) {
             } else {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = false, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.messages, key = { it.id }) {
-                        MessageBubble(it) {
+                        MessageBubble(it, state.attachments.filter { attachment -> attachment.messageId == it.id }) {
                             if (!vm.speak(it.text)) {
                                 Toast.makeText(
                                     context,
@@ -1720,7 +1721,7 @@ private fun Eye(expression: String, scale: Float, blink: Float = 1f) {
     }
 }
 @Composable
-private fun MessageBubble(msg: ChatMessage, onSpeak: () -> Unit) {
+private fun MessageBubble(msg: ChatMessage, attachments: List<ChatAttachmentEntity> = emptyList(), onSpeak: () -> Unit) {
     val context = LocalContext.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (msg.fromUser) Arrangement.End else Arrangement.Start) {
         Column(
@@ -1753,6 +1754,35 @@ private fun MessageBubble(msg: ChatMessage, onSpeak: () -> Unit) {
                     contentDescription = "صورة مرفقة بالمحادثة",
                     modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
                 )
+            }
+            attachments.forEach { attachment ->
+                if (attachment.kind == "image") {
+                    AsyncImage(
+                        model = File(attachment.localPath),
+                        contentDescription = attachment.displayName,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)
+                    )
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 6.dp)
+                            .background(Color(0x3325BFEA), RoundedCornerShape(10.dp)).padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            if (attachment.kind == "video") Icons.Default.PlayCircle else Icons.Default.AttachFile,
+                            contentDescription = null,
+                            tint = Cyan
+                        )
+                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                            Text(attachment.displayName, color = Color.White, fontSize = 12.sp, maxLines = 2)
+                            Text(
+                                "${attachment.mimeType} · ${(attachment.sizeBytes / 1024L).coerceAtLeast(1)} KB",
+                                color = Color.LightGray,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
             }
             if (!msg.fromUser) Text(if (msg.source == "cloud") "عبر الإنترنت" else "وضع محلي", color = Color.LightGray, fontSize = 9.sp)
         }
