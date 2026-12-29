@@ -586,33 +586,48 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String) {
-        if (text.isBlank() || _state.value.busy) return
+        if (_state.value.busy) return
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 initialization.await()
-                learnFromInstruction(text)
+                val pendingAttachments = dao.getAttachments(session).filter { it.messageId == null }
+                if (text.isBlank() && pendingAttachments.isEmpty() && imageUri == null && capturedBitmap == null) {
+                    _state.value = _state.value.copy(busy = false)
+                    return@launch
+                }
+                if (text.isNotBlank()) learnFromInstruction(text)
+                val messageText = if (text.isNotBlank()) text else {
+                    "أرفقت الملفات التالية: " + pendingAttachments.joinToString("، ") { it.displayName }
+                }
                 val image = imageUri?.let(::prepareImage) ?: capturedBitmap?.let(::prepareBitmap)
                 val history = dao.getRecentMessages(session, 20).asReversed().map {
                     ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
                 }
-                dao.insertMessage(ChatMessageEntity(
+                val userMessageId = dao.insertMessage(ChatMessageEntity(
                     conversationId = session,
-                    text = text,
+                    text = messageText,
                     fromUser = true,
                     imagePath = image?.second
                 ))
+                if (pendingAttachments.isNotEmpty()) {
+                    dao.attachToMessage(session, pendingAttachments.map { it.id }, userMessageId)
+                }
                 // Search the live web only when the user explicitly asks for current information.
                 val wantsSearch = image == null && shouldSearchWeb(text)
                 val webResults = if (wantsSearch) runCatching {
                     webSearch.search(extractSearchQuery(text))
                 }.getOrElse { emptyList() } else emptyList()
+                val attachmentContext = if (pendingAttachments.isNotEmpty()) {
+                    "\n\nالمرفقات المضافة (الأسماء والأنواع فقط؛ لم يُقرأ محتواها بعد):\n" +
+                        pendingAttachments.joinToString("\n") { "- ${it.displayName} (${it.mimeType}, ${it.sizeBytes} bytes)" }
+                } else ""
                 val promptForAssistant = if (webResults.isNotEmpty()) {
-                    text + "\n\nنتائج بحث حديثة من الإنترنت (استخدمها للإجابة، ولا تضف حقائق غير موجودة فيها):\n" +
+                    messageText + attachmentContext + "\n\nنتائج بحث حديثة من الإنترنت (استخدمها للإجابة، ولا تضف حقائق غير موجودة فيها):\n" +
                         webResults.take(8).joinToString("\n") { item ->
                             "- ${item.title}: ${item.snippet} (المصدر: ${item.url})"
                         }
-                } else text
+                } else messageText + attachmentContext
                 val result = repo.answer(
                     promptForAssistant,
                     session,
