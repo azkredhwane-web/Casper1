@@ -136,6 +136,36 @@ fun CasperApp(vm: CasperViewModel) {
             avatarEffect = ""
         }
     }
+    // Connect each new conversation message to the existing robot animation.
+    // The avatar artwork/layout stays unchanged; only its expression and speech bubble react.
+    var lastRobotMessageId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(state.messages.lastOrNull()?.id, state.busy, state.mood) {
+        val latest = state.messages.lastOrNull() ?: return@LaunchedEffect
+        if (latest.id == -1L || latest.id == lastRobotMessageId) return@LaunchedEffect
+        lastRobotMessageId = latest.id
+        lastActivityAt = System.currentTimeMillis()
+        selfChosenLook = null
+
+        val reaction = robotReactionForMessage(
+            text = latest.text,
+            fromUser = latest.fromUser,
+            modelMood = state.mood
+        )
+        demoMood = reaction.mood
+        demoExpression = reaction.expression
+        avatarEffect = reaction.emoji
+        botBubble = if (latest.fromUser) {
+            val preview = latest.text.trim().replace("\\s+".toRegex(), " ").take(72)
+            "${reaction.prefix}${if (preview.isNotBlank()) " «$preview»" else ""}"
+        } else {
+            val preview = latest.text.trim().replace("\\s+".toRegex(), " ").take(96)
+            if (preview.isBlank()) reaction.prefix else "${reaction.prefix} $preview"
+        }
+
+        if (appearanceMode == "auto" && currentAppearance != "uploaded") {
+            currentAppearance = reaction.appearance
+        }
+    }
     LaunchedEffect(appearanceMode, state.mood, state.messages.size, avatarEffect, selfChosenLook) {
         if (appearanceMode == "auto" && currentAppearance != "uploaded") {
             currentAppearance = selfChosenLook ?: when {
@@ -1518,6 +1548,42 @@ private fun CasperDreams(modifier: Modifier = Modifier) {
             Text("هذه أحلام خيالية صممناها لشخصية كاسبر، وليست ادعاءً بأن البرنامج يملك مشاعر أو رغبات حقيقية.", color = Color.Gray, fontSize = 11.sp)
         }
     }
+}
+
+private data class RobotMessageReaction(
+    val mood: String,
+    val expression: String,
+    val emoji: String,
+    val appearance: String,
+    val prefix: String
+)
+
+private fun robotReactionForMessage(
+    text: String,
+    fromUser: Boolean,
+    modelMood: String
+): RobotMessageReaction {
+    val value = text.lowercase(Locale("ar")).replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    val mood = modelMood.lowercase(Locale("ar"))
+    val isThanks = listOf("شكرا", "شكراً", "ممتن", "بارك الله").any(value::contains)
+    val isHappy = listOf("سعيد", "فرح", "نجاح", "نجحت", "ممتاز", "رائع", "احب", "أحب", "مبروك").any(value::contains)
+    val isSad = listOf("حزين", "حزنت", "خذلان", "فقدت", "وحيد", "متألم", "ابكي", "أبكي", "تعبت", "يؤلمني").any(value::contains)
+    val isAngry = listOf("غاضب", "غضب", "ظلم", "قهر", "مستاء", "كره", "يستفز", "مشكلة", "فشل").any(value::contains)
+    val isQuestion = listOf("؟", "كيف", "لماذا", "اشرح", "ما هو", "ماهي", "هل", "ما الفرق").any(value::contains)
+
+    val reaction = when {
+        isThanks || isHappy || mood.contains("فرح") || mood.contains("متفاعل") ->
+            RobotMessageReaction("فرح", "happy", "😊", "sunny", if (fromUser) "أسعدني كلامك!" else "يسعدني أنني أفدتك.")
+        isSad || mood.contains("حزن") ->
+            RobotMessageReaction("متعاطف", "sad", "😟", "moon", if (fromUser) "أشعر أن في كلامك شيئاً يؤلمك، أنا أصغي إليك." else "أردت أن أجيبك بتفهّم.")
+        isAngry || mood.contains("قلق") ->
+            RobotMessageReaction("متفهم", "concerned", "😔", "mint", if (fromUser) "يبدو أنك منزعج؛ دعنا نفهم الأمر بهدوء." else "حاولت أن أتعامل مع الأمر بهدوء.")
+        isQuestion || mood.contains("متأمل") || mood.contains("فضول") ->
+            RobotMessageReaction("متأمل", "thinking", "🤔", "night", if (fromUser) "دعني أفكر في سؤالك." else "هذه خلاصة ما توصلت إليه.")
+        else ->
+            RobotMessageReaction("فضولي", "curious", "👀", "ghost", if (fromUser) "أتابع كلامك باهتمام." else "أنا معك، لنكمل الحديث.")
+    }
+    return reaction
 }
 
 @Composable
