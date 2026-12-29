@@ -136,12 +136,18 @@ fun CasperApp(vm: CasperViewModel) {
             avatarEffect = ""
         }
     }
-    // Connect each new conversation message to the existing robot animation.
-    // The avatar artwork/layout stays unchanged; only its expression and speech bubble react.
+    // Connect only new live turns to the existing robot animation.
+    // Historical messages loaded at startup must not trigger a false reaction.
     var lastRobotMessageId by remember { mutableStateOf<Long?>(null) }
+    var waitingForRobotReply by remember { mutableStateOf(false) }
     LaunchedEffect(state.messages.lastOrNull()?.id, state.busy, state.mood) {
         val latest = state.messages.lastOrNull() ?: return@LaunchedEffect
         if (latest.id == -1L || latest.id == lastRobotMessageId) return@LaunchedEffect
+
+        val isNewUserTurn = latest.fromUser && state.busy
+        val isNewRobotReply = !latest.fromUser && waitingForRobotReply
+        if (!isNewUserTurn && !isNewRobotReply) return@LaunchedEffect
+
         lastRobotMessageId = latest.id
         lastActivityAt = System.currentTimeMillis()
         selfChosenLook = null
@@ -155,9 +161,11 @@ fun CasperApp(vm: CasperViewModel) {
         demoExpression = reaction.expression
         avatarEffect = reaction.emoji
         botBubble = if (latest.fromUser) {
+            waitingForRobotReply = true
             val preview = latest.text.trim().replace("\\s+".toRegex(), " ").take(72)
             "${reaction.prefix}${if (preview.isNotBlank()) " «$preview»" else ""}"
         } else {
+            waitingForRobotReply = false
             val preview = latest.text.trim().replace("\\s+".toRegex(), " ").take(96)
             if (preview.isBlank()) reaction.prefix else "${reaction.prefix} $preview"
         }
@@ -1565,7 +1573,7 @@ private fun robotReactionForMessage(
 ): RobotMessageReaction {
     val value = text.lowercase(Locale("ar")).replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
     val mood = modelMood.lowercase(Locale("ar"))
-    val isThanks = listOf("شكرا", "شكراً", "ممتن", "بارك الله").any(value::contains)
+    val isThanks = listOf("شكرا", "شكراً", "ممتن", "بارك الله").any { value.contains(it) }
     val isHappy = listOf("سعيد", "فرح", "نجاح", "نجحت", "ممتاز", "رائع", "احب", "أحب", "مبروك").any(value::contains)
     val isSad = listOf("حزين", "حزنت", "خذلان", "فقدت", "وحيد", "متألم", "ابكي", "أبكي", "تعبت", "يؤلمني").any(value::contains)
     val isAngry = listOf("غاضب", "غضب", "ظلم", "قهر", "مستاء", "كره", "يستفز", "مشكلة", "فشل").any(value::contains)
