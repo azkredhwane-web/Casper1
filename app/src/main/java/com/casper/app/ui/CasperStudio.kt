@@ -6,6 +6,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import android.os.Build
+import com.casper.app.BuildConfig
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -100,6 +102,8 @@ fun CasperGemiWorkbench(onAsk: (String, String) -> Unit, modifier: Modifier = Mo
     var request by remember { mutableStateOf("") }
     var projectNotes by remember { mutableStateOf("") }
     var plan by remember { mutableStateOf(false) }
+    var crashLog by remember { mutableStateOf("") }
+    var diagnosticSent by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("GEMI • مهندس المشروع", color = StudioCyan, fontSize = 23.sp, fontWeight = FontWeight.Black)
         Text("مساحة عمل مستقلة لمراجعة CASPER وتخطيط التطويرات. لن تُعدّل الملفات أو تُحذف دون موافقة صريحة.", color = Color.LightGray, fontSize = 13.sp)
@@ -129,6 +133,35 @@ fun CasperGemiWorkbench(onAsk: (String, String) -> Unit, modifier: Modifier = Mo
                     onAsk(prompt, "fix")
                     plan = true
                 }, enabled = request.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("تحليل وإنشاء خطة") }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = StudioPanel)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("تشخيص CASPER من داخل التطبيق", color = StudioCyan, fontWeight = FontWeight.Bold)
+                Text("اجمع معلومات البيئة وأرفق سجل العطل، ثم أرسلها إلى ChatGPT لتحليل السبب واقتراح خطوات الإصلاح.", color = Color.LightGray, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = crashLog, onValueChange = { crashLog = it },
+                    modifier = Modifier.fillMaxWidth(), minLines = 3,
+                    label = { Text("سجل الخطأ أو رسالة العطل (الصقها هنا)") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                        focusedBorderColor = StudioCyan, unfocusedBorderColor = Color.Gray,
+                        focusedLabelColor = StudioCyan, unfocusedLabelColor = Color.LightGray
+                    )
+                )
+                val deviceReport = "CASPER diagnostic report\\nApp version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\\nAndroid: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\\nDevice: ${Build.MANUFACTURER} ${Build.MODEL}\\n"
+                Button(
+                    onClick = {
+                        val prompt = "أنت مهندس تشخيص لتطبيق CASPER Android. حلّل التقرير التالي، صنّف الأعطال حسب الخطورة، اربط السبب المحتمل بالملفات/المكونات، واقترح خطوات إعادة الإنتاج والإصلاح واختبارات التحقق. ميّز بين الحقائق والاحتمالات. لا تدّع الوصول إلى ملفات الجهاز أو تنفيذ إصلاح لم يحدث. لا تطلب أسراراً أو مفاتيح API.\\n$deviceReport\\nسجل العطل:\\n${crashLog.ifBlank { "لم يرفق سجل؛ ابدأ بفحص بيئة التطبيق واقترح طريقة جمع سجل مناسب." }}\\nطلب المستخدم: ${request.ifBlank { "افحص حالة التطبيق وحدد الأعطال المحتملة وخطوات التحقق." }}"
+                        onAsk(prompt, "fix")
+                        diagnosticSent = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("إرسال تقرير التشخيص إلى ChatGPT") }
+                Text(
+                    if (diagnosticSent) "أُرسل التقرير إلى المحادثة. تأكد أن مزوّد شو شو المحدد هو ChatGPT." else "يُرسل التقرير عند الضغط فقط؛ لا يتم رفع السجل تلقائياً في الخلفية.",
+                    color = StudioCyan, fontSize = 11.sp
+                )
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = StudioPanel)) {
