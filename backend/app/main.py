@@ -28,6 +28,9 @@ MODEL = os.getenv("LLM_MODEL", "gpt-4o")
 IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gpt-image-1")
 APP_TOKEN = os.getenv("APP_API_TOKEN", "")
 APP_ALLOWED_DEVICE_ID = os.getenv("APP_ALLOWED_DEVICE_ID", "").strip()
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
 
 def verify_device_id(device_id: str | None) -> None:
     if not APP_ALLOWED_DEVICE_ID:
@@ -47,6 +50,7 @@ class ChatRequest(BaseModel):
     imageData: str | None = Field(default=None, max_length=5_000_000)
     personality: str = "أنت كاسبر: شخصية مستقلة وذكية وعفوية."
     taskMode: Literal["chat", "analyze", "fix", "deep_search"] = "chat"
+    provider: Literal["casper", "chatgpt"] = "casper"
 
 class ChatResponse(BaseModel):
     reply: str
@@ -63,6 +67,7 @@ async def health():
     return {
         "status": "ok",
         "cloud_configured": bool(API_KEY and MODEL),
+        "chatgpt_configured": bool(OPENAI_API_KEY and OPENAI_MODEL),
         "device_bound": bool(APP_ALLOWED_DEVICE_ID)
     }
 
@@ -75,9 +80,14 @@ async def chat(
     verify_device_id(x_casper_device_id)
     if APP_TOKEN and x_casper_token != APP_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid app token")
-    if req.imageData and (not API_KEY or not MODEL):
-        raise HTTPException(status_code=503, detail="Image analysis is not configured")
-    if not API_KEY or not MODEL:
+    provider_key = API_KEY if req.provider == "casper" else OPENAI_API_KEY
+    provider_base_url = BASE_URL if req.provider == "casper" else OPENAI_BASE_URL
+    provider_model = MODEL if req.provider == "casper" else OPENAI_MODEL
+    if req.imageData and (not provider_key or not provider_model):
+        raise HTTPException(status_code=503, detail="Image analysis is not configured for this provider")
+    if not provider_key or not provider_model:
+        if req.provider == "chatgpt":
+            raise HTTPException(status_code=503, detail="ChatGPT provider is not configured on the server")
         return ChatResponse(reply=local_reply(req.message), source="local",
                             conversationId=req.conversationId, mood="متأمل")
 
@@ -112,9 +122,9 @@ async def chat(
     try:
         async with httpx.AsyncClient(timeout=40) as client:
             response = await client.post(
-                BASE_URL + "/chat/completions",
-                headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"},
-                json={"model": MODEL, "messages": messages, "temperature": 0.85}
+                provider_base_url + "/chat/completions",
+                headers={"Authorization": f"Bearer {provider_key}", "Content-Type": "application/json"},
+                json={"model": provider_model, "messages": messages, "temperature": 0.85}
             )
             response.raise_for_status()
             data = response.json()

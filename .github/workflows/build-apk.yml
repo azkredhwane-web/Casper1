@@ -1,4 +1,5 @@
 name: Build Casper APK
+# Feature branch builds validate the Sho Sho provider changes before merge.
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +8,7 @@ on:
         required: false
         type: string
   push:
-    branches: [ main, master ]
+    branches: [ main, master, 'feature/**' ]
 permissions:
   contents: write
   actions: read
