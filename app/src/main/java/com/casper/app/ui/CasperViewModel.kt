@@ -4,6 +4,10 @@ import android.app.Application
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
@@ -285,12 +289,10 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (mime.startsWith("video/")) {
-            _state.value = _state.value.copy(messages = _state.value.messages + ChatMessage(
-                System.currentTimeMillis(),
-                "تم اختيار الفيديو، لكن تحليل محتوى الفيديو غير مفعّل في جسر ChatGPT الحالي. أستطيع تفعيل رفعه وتحليل إطاراته في مرحلة دعم الفيديو.",
-                false,
-                "local"
-            ))
+            val prompt = question.trim().ifEmpty {
+                "حلّل الفيديو اعتماداً على اللقطات الزمنية المرفقة، وصف تسلسل المشاهد وما يمكن استنتاجه. وضّح أن الصوت غير مرفق."
+            }
+            submit(prompt, null, null, "analyze", providerOverride = providerOverride, videoUri = uri)
             return
         }
         val prompt = question.trim().ifEmpty { "حلّل الملف المرفق واستخرج أهم المعلومات منه." }
@@ -590,7 +592,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         modelProvider = { localModelManager.selectedModel() }
     )
 
-    private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String, providerOverride: String? = null, attachmentUri: Uri? = null) {
+    private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String, providerOverride: String? = null, attachmentUri: Uri? = null, videoUri: Uri? = null) {
         if (text.isBlank() || _state.value.busy) return
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch(Dispatchers.IO) {
@@ -598,7 +600,9 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 initialization.await()
                 val activeRepo = providerOverride?.let(::createRepository) ?: repo
                 learnFromInstruction(text)
-                val image = imageUri?.let(::prepareImage) ?: capturedBitmap?.let(::prepareBitmap)
+                val image = imageUri?.let(::prepareImage)
+                    ?: capturedBitmap?.let(::prepareBitmap)
+                    ?: videoUri?.let(::prepareVideoContactSheet)?.let(::prepareBitmap)
                 val attachment = attachmentUri?.let(::prepareAttachment)
                 val history = dao.getRecentMessages(session, 20).asReversed().map {
                     ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
@@ -699,7 +703,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     "chat/${taskMode}/provider=${providerOverride ?: connectionProvider}",
                     exception
                 )
-                val errorReply = if (imageUri != null || capturedBitmap != null || attachmentUri != null) {
+                val errorReply = if (imageUri != null || capturedBitmap != null || attachmentUri != null || videoUri != null) {
                     "تعذّر تحليل الصورة. يمكنك إرسال رسالة نصية، أو مراجعة سجل الأخطاء من أدوات كاسبر."
                 } else {
                     "تعذّر إكمال الرد بسبب خطأ داخلي: ${exception.localizedMessage ?: exception.javaClass.simpleName}. لم تُحذف رسالتك؛ افتح سجل الأخطاء من أدوات كاسبر."
@@ -783,6 +787,64 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             BitmapFactory.decodeStream(it, null, options)
         } ?: error("Unable to decode selected image")
         return prepareBitmap(bitmap)
+    }
+
+    private fun prepareVideoContactSheet(uri: Uri): Bitmap {
+        val retriever = MediaMetadataRetriever()
+        val frames = mutableListOf<Pair<Long, Bitmap>>()
+        try {
+            retriever.setDataSource(getApplication<Application>(), uri)
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                ?: error("Unable to read video duration")
+            require(durationMs > 0L) { "The selected video is empty or unreadable" }
+            require(durationMs <= 5 * 60 * 1000L) { "Video analysis is limited to clips up to 5 minutes" }
+
+            val sampleTimes = (0..5).map { index -> durationMs * index / 5 }
+            sampleTimes.forEach { timeMs ->
+                retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?.let { frames += timeMs to it }
+            }
+            require(frames.isNotEmpty()) { "No readable frames could be extracted from the video" }
+
+            val cellWidth = 320
+            val imageHeight = 180
+            val cellHeight = 204
+            val columns = 3
+            val rows = (frames.size + columns - 1) / columns
+            val sheet = Bitmap.createBitmap(cellWidth * columns, cellHeight * rows, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(sheet)
+            canvas.drawColor(android.graphics.Color.BLACK)
+            val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = 16f
+            }
+
+            frames.forEachIndexed { index, entry ->
+                val (timeMs, frame) = entry
+                val column = index % columns
+                val row = index / columns
+                val left = (column * cellWidth).toFloat()
+                val top = (row * cellHeight).toFloat()
+                val scale = minOf(cellWidth.toFloat() / frame.width, imageHeight.toFloat() / frame.height)
+                val width = frame.width * scale
+                val height = frame.height * scale
+                val destination = RectF(
+                    left + (cellWidth - width) / 2f,
+                    top + (imageHeight - height) / 2f,
+                    left + (cellWidth + width) / 2f,
+                    top + (imageHeight + height) / 2f
+                )
+                canvas.drawBitmap(frame, null, destination, imagePaint)
+                val seconds = timeMs / 1000.0
+                canvas.drawText("Frame ${index + 1} • ${"%.1f".format(Locale.US, seconds)}s", left + 8f, top + 198f, labelPaint)
+                frame.recycle()
+            }
+            return sheet
+        } finally {
+            frames.forEach { (_, frame) -> if (!frame.isRecycled) frame.recycle() }
+            retriever.release()
+        }
     }
 
     private fun prepareBitmap(bitmap: Bitmap): Pair<String, String> {
