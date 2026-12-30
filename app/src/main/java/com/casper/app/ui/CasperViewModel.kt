@@ -602,7 +602,14 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 learnFromInstruction(text)
                 val image = imageUri?.let(::prepareImage)
                     ?: capturedBitmap?.let(::prepareBitmap)
-                    ?: videoUri?.let(::prepareVideoContactSheet)?.let(::prepareBitmap)
+                    ?: videoUri?.let { uri ->
+                        val contactSheet = prepareVideoContactSheet(uri)
+                        try {
+                            prepareBitmap(contactSheet)
+                        } finally {
+                            contactSheet.recycle()
+                        }
+                    }
                 val attachment = attachmentUri?.let(::prepareAttachment)
                 val history = dao.getRecentMessages(session, 20).asReversed().map {
                     ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
@@ -802,7 +809,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             val sampleTimes = (0..5).map { index -> durationMs * index / 5 }
             sampleTimes.forEach { timeMs ->
                 retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                    ?.let { frames += timeMs to it }
+                    ?.let { frame -> frames.add(timeMs to frame) }
             }
             require(frames.isNotEmpty()) { "No readable frames could be extracted from the video" }
 
