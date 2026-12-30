@@ -58,7 +58,8 @@ class ChatRepository(
                 }
             }
         } catch (exception: Exception) {
-            if (imageData != null) throw exception
+            // Never silently switch providers: ChatGPT selection must report connection/configuration errors.
+            if (provider == "chatgpt" || imageData != null) throw exception
             localBrain.answer(message, conversationId, memory, history)
         }
     }
