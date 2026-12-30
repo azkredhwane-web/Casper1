@@ -314,6 +314,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(busy = false, mode = "متصل")
             } catch (exception: Exception) {
                 Log.e("CasperViewModel", "Image generation failed", exception)
+                CasperErrorLogger.record(getApplication<Application>(), "image-generation", exception)
                 _state.value = _state.value.copy(
                     messages = _state.value.messages + ChatMessage(
                         System.currentTimeMillis(),
@@ -344,6 +345,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(busy = false, mode = "متصل")
             } catch (exception: Exception) {
                 Log.e("CasperViewModel", "Translation failed", exception)
+                CasperErrorLogger.record(getApplication<Application>(), "translation", exception)
                 onResult("تعذرت الترجمة. تحقق من إعدادات الخادم واتصال الإنترنت.")
                 _state.value = _state.value.copy(busy = false)
             }
@@ -542,6 +544,8 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         }
         getApplication<Application>().startActivity(intent)
     }
+
+    fun readErrorLog(): String = CasperErrorLogger.read(getApplication<Application>())
 
     fun disconnectCloud() {
         connectionPrefs.edit().putBoolean("cloud_enabled", false).apply()
