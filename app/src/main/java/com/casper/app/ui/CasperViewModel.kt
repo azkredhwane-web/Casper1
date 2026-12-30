@@ -278,10 +278,10 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         submit(clean, null, null, mode, providerOverride = "chatgpt")
     }
 
-    fun sendAttachment(uri: Uri, question: String) {
+    fun sendAttachment(uri: Uri, question: String, providerOverride: String? = null) {
         val mime = getApplication<Application>().contentResolver.getType(uri).orEmpty().lowercase()
         if (mime.startsWith("image/")) {
-            analyzeImage(uri, question)
+            analyzeImage(uri, question, providerOverride)
             return
         }
         if (mime.startsWith("video/")) {
@@ -294,14 +294,14 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val prompt = question.trim().ifEmpty { "حلّل الملف المرفق واستخرج أهم المعلومات منه." }
-        submit(prompt, null, null, "analyze", attachmentUri = uri)
+        submit(prompt, null, null, "analyze", providerOverride = providerOverride, attachmentUri = uri)
     }
 
-    fun analyzeImage(uri: Uri, question: String) {
+    fun analyzeImage(uri: Uri, question: String, providerOverride: String? = null) {
         val prompt = question.trim().ifEmpty {
             "حلل الصورة المرفقة، وصف ما يظهر فيها، وميّز بوضوح بين ما تراه وما تستنتجه."
         }
-        submit(prompt, uri, null, "analyze")
+        submit(prompt, uri, null, "analyze", providerOverride = providerOverride)
     }
 
     fun analyzeImage(bitmap: Bitmap, question: String) {
