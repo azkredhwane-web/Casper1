@@ -465,6 +465,7 @@ fun CasperApp(vm: CasperViewModel) {
             if (showGemi) {
                 CasperGemiWorkbench(
                     onAsk = { prompt, mode -> showGemi = false; vm.sendToChatGPT(prompt, mode) },
+                    initialCrashLog = vm.readErrorLog(),
                     modifier = Modifier.weight(1f)
                 )
             } else if (showRoom) {
