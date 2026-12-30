@@ -610,13 +610,13 @@ fun CasperApp(vm: CasperViewModel) {
                 }
                 IconButton(
                     onClick = { attachmentPicker.launch(arrayOf(
-                        "image/*", "application/pdf",
+                        "image/*", "video/*", "application/pdf",
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         "text/*", "application/json", "application/xml"
                     )) },
                     enabled = !state.busy
                 ) {
-                    Icon(Icons.Default.AttachFile, contentDescription = "إرفاق صورة أو مستند أو ملف", tint = Cyan)
+                    Icon(Icons.Default.AttachFile, contentDescription = "إرفاق صورة أو فيديو أو مستند أو ملف", tint = Cyan)
                 }
                 IconButton(
                     onClick = {
