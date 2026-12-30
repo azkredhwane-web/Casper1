@@ -74,6 +74,10 @@ fun CasperApp(vm: CasperViewModel) {
     val state by vm.state.collectAsState()
     val voicePrefs = remember(context) { context.getSharedPreferences("casper_voice", Context.MODE_PRIVATE) }
     var input by remember { mutableStateOf("") }
+    var directChatGPT by remember { mutableStateOf(state.connectionProvider == "chatgpt") }
+    LaunchedEffect(state.connectionProvider) {
+        directChatGPT = state.connectionProvider == "chatgpt"
+    }
     var autoSpeak by remember(voicePrefs) { mutableStateOf(voicePrefs.getBoolean("auto_speak", true)) }
     var voiceStatus by remember { mutableStateOf("") }
     var showDreams by remember { mutableStateOf(false) }
@@ -119,7 +123,7 @@ fun CasperApp(vm: CasperViewModel) {
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             lastActivityAt = System.currentTimeMillis()
-            vm.sendAttachment(uri, input)
+            vm.sendAttachment(uri, input, if (directChatGPT) "chatgpt" else null)
             input = ""
             voiceStatus = ""
         }
@@ -597,6 +601,13 @@ fun CasperApp(vm: CasperViewModel) {
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
                     decorationBox = { inner -> if (input.isEmpty()) Text("اكتب لكاسبر…", color = Color.Gray); inner() }
                 )
+                TextButton(
+                    onClick = { directChatGPT = !directChatGPT },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    enabled = !state.busy
+                ) {
+                    Text(if (directChatGPT) "GPT" else "CAS", color = if (directChatGPT) Cyan else Color.LightGray, fontSize = 10.sp)
+                }
                 IconButton(
                     onClick = { attachmentPicker.launch(arrayOf(
                         "image/*", "application/pdf",
@@ -639,7 +650,7 @@ fun CasperApp(vm: CasperViewModel) {
                         appearancePrefs.edit().putString("style", requestedStyle).putString("mode", "ask").apply()
                         botBubble = "كما طلبت! غيّرت مظهري. 👻"
                     } else {
-                        vm.send(input)
+                        if (directChatGPT) vm.sendToChatGPT(input) else vm.send(input)
                     }
                     input = ""
                     voiceStatus = ""
