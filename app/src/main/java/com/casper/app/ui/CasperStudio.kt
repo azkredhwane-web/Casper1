@@ -98,11 +98,15 @@ private fun RoomAction(symbol: String, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun CasperGemiWorkbench(onAsk: (String, String) -> Unit, modifier: Modifier = Modifier) {
+fun CasperGemiWorkbench(
+    onAsk: (String, String) -> Unit,
+    initialCrashLog: String = "",
+    modifier: Modifier = Modifier
+) {
     var request by remember { mutableStateOf("") }
     var projectNotes by remember { mutableStateOf("") }
     var plan by remember { mutableStateOf(false) }
-    var crashLog by remember { mutableStateOf("") }
+    var crashLog by remember(initialCrashLog) { mutableStateOf(initialCrashLog) }
     var diagnosticSent by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("GEMI • مهندس المشروع", color = StudioCyan, fontSize = 23.sp, fontWeight = FontWeight.Black)
@@ -138,11 +142,11 @@ fun CasperGemiWorkbench(onAsk: (String, String) -> Unit, modifier: Modifier = Mo
         Card(colors = CardDefaults.cardColors(containerColor = StudioPanel)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("تشخيص CASPER من داخل التطبيق", color = StudioCyan, fontWeight = FontWeight.Bold)
-                Text("اجمع معلومات البيئة وأرفق سجل العطل، ثم أرسلها إلى ChatGPT لتحليل السبب واقتراح خطوات الإصلاح.", color = Color.LightGray, fontSize = 12.sp)
+                Text("يُحمّل سجل الأعطال المحلي تلقائياً عند فتح GEMI. راجعه قبل إرساله إلى ChatGPT؛ لن يُرفع تلقائياً.", color = Color.LightGray, fontSize = 12.sp)
                 OutlinedTextField(
                     value = crashLog, onValueChange = { crashLog = it },
                     modifier = Modifier.fillMaxWidth(), minLines = 3,
-                    label = { Text("سجل الخطأ أو رسالة العطل (الصقها هنا)") },
+                    label = { Text("سجل الأعطال المحلي أو أضف تفاصيل أخرى") },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White, unfocusedTextColor = Color.White,
                         focusedBorderColor = StudioCyan, unfocusedBorderColor = Color.Gray,
