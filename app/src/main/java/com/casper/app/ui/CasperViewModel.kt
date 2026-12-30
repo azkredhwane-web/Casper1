@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.casper.app.data.CasperDatabase
+import com.casper.app.monitor.CasperErrorLogger
 import com.casper.app.BuildConfig
 import com.casper.app.data.ChatMessage
 import com.casper.app.data.ChatMessageEntity
@@ -665,6 +666,11 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 )
             } catch (exception: Exception) {
                 Log.e("CasperViewModel", "Chat submission failed", exception)
+                CasperErrorLogger.record(
+                    getApplication<Application>(),
+                    "chat/${taskMode}/provider=${providerOverride ?: connectionProvider}",
+                    exception
+                )
                 val errorReply = if (imageUri != null || capturedBitmap != null) {
                     "تعذّر تحليل الصورة. يمكنك إرسال رسالة نصية، أو مراجعة سجل الأخطاء من أدوات كاسبر."
                 } else {
