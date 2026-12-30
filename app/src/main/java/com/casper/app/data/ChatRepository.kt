@@ -16,7 +16,8 @@ class ChatRepository(
     private val deviceId: String,
     private val localBrain: LocalBrain = LocalBrain(),
     private val localInferenceEngine: LocalInferenceEngine,
-    private val modelProvider: () -> File?
+    private val modelProvider: () -> File?,
+    private val provider: String = "casper"
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -45,6 +46,7 @@ class ChatRepository(
                     history = history,
                     imageData = imageData,
                     taskMode = taskMode,
+                    provider = provider,
                     personality = personality
                 )
             )
@@ -63,14 +65,14 @@ class ChatRepository(
                 val result = json.decodeFromString<ChatResponse>(
                     response.body?.string() ?: error("Empty response")
                 )
-                if (result.source == "local" && imageData == null) {
+                if (result.source == "local" && imageData == null && provider == "casper") {
                     localAnswer(message, conversationId, memory, history, personality, taskMode)
                 } else {
                     result
                 }
             }
         } catch (exception: Exception) {
-            if (imageData != null) throw exception
+            if (provider == "chatgpt" || imageData != null) throw exception
             localAnswer(message, conversationId, memory, history, personality, taskMode)
         }
     }
