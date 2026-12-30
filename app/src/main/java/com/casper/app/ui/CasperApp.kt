@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -111,6 +112,14 @@ fun CasperApp(vm: CasperViewModel) {
             } else {
                 voiceStatus = "لم يتم التعرف على كلام واضح."
             }
+        }
+    }
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            lastActivityAt = System.currentTimeMillis()
+            vm.sendAttachment(uri, input)
+            input = ""
+            voiceStatus = ""
         }
     }
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -580,6 +589,16 @@ fun CasperApp(vm: CasperViewModel) {
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
                     decorationBox = { inner -> if (input.isEmpty()) Text("اكتب لكاسبر…", color = Color.Gray); inner() }
                 )
+                IconButton(
+                    onClick = { attachmentPicker.launch(arrayOf(
+                        "image/*", "application/pdf",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "text/*", "application/json", "application/xml"
+                    )) },
+                    enabled = !state.busy
+                ) {
+                    Icon(Icons.Default.AttachFile, contentDescription = "إرفاق صورة أو مستند أو ملف", tint = Cyan)
+                }
                 IconButton(
                     onClick = {
                         if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
