@@ -271,3 +271,35 @@ def test_task_mode_is_validated(monkeypatch):
         headers=DEVICE_HEADERS
     )
     assert response.status_code in (200, 503)
+
+def test_chatgpt_provider_does_not_fallback_when_upstream_fails(monkeypatch):
+    import backend.app.main as main
+    monkeypatch.setattr(main, "OPENAI_API_KEY", "openai-test-key")
+    monkeypatch.setattr(main, "OPENAI_MODEL", "gpt-test-model")
+
+    class FakeResponse:
+        def raise_for_status(self):
+            raise main.httpx.ConnectError("provider unavailable")
+
+    class FakeClient:
+        def __init__(self, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            pass
+
+        async def post(self, url, headers, json):
+            return FakeResponse()
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
+    response = TestClient(app).post("/v1/chat", json={
+        "message": "اختبر اتصال ChatGPT",
+        "conversationId": "chatgpt-failure-session",
+        "provider": "chatgpt"
+    }, headers=DEVICE_HEADERS)
+
+    assert response.status_code == 502
+    assert "ChatGPT provider request failed" in response.json()["detail"]
