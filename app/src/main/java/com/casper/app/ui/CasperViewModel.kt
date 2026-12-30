@@ -584,7 +584,9 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun createRepository(provider: String = connectionProvider) = ChatRepository(
-        baseUrl = if (cloudEnabled) serverUrl else "",
+        // Explicit GPT turns must always use the configured cloud endpoint,
+        // even when the general CASPER local/cloud switch is disabled.
+        baseUrl = if (cloudEnabled || provider == "chatgpt") serverUrl else "",
         appToken = appToken,
         deviceId = deviceBindingId,
         provider = provider,
