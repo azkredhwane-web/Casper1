@@ -50,6 +50,7 @@ data class CasperState(
     val busy: Boolean = false,
     val mood: String = "فضولي",
     val mode: String = "هجين",
+    val connectionProvider: String = "casper",
     val personality: String = "فضولي",
     val expression: String = "neutral",
     val speaking: Boolean = false,
@@ -87,6 +88,8 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         get() = connectionPrefs.getBoolean("cloud_enabled", true)
     val appToken: String
         get() = connectionPrefs.getString("app_token", BuildConfig.APP_API_TOKEN).orEmpty()
+    val connectionProvider: String
+        get() = connectionPrefs.getString("provider", "casper").orEmpty()
     private val session = prefs.getString("conversation_id", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("conversation_id", it).apply()
     }
@@ -99,6 +102,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(
         CasperState(
             personality = initialPersonality,
+            connectionProvider = connectionProvider,
             avatarPath = initialAvatar,
             voiceProfile = voiceProfile
         )
@@ -339,16 +343,19 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun saveConnectionSettings(serverUrl: String, appToken: String): Boolean {
+    fun saveConnectionSettings(serverUrl: String, appToken: String, provider: String = connectionProvider): Boolean {
         val normalizedUrl = serverUrl.trim().trimEnd('/') + "/"
         val uri = Uri.parse(normalizedUrl)
         if (uri.host.isNullOrBlank() || uri.scheme !in setOf("https", "http")) return false
+        if (provider !in setOf("casper", "chatgpt")) return false
         connectionPrefs.edit()
             .putString("server_url", normalizedUrl)
             .putString("app_token", appToken.trim())
+            .putString("provider", provider)
             .putBoolean("cloud_enabled", true)
             .apply()
         repo = createRepository()
+        _state.value = _state.value.copy(connectionProvider = provider)
         return true
     }
 
@@ -547,6 +554,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         baseUrl = if (cloudEnabled) serverUrl else "",
         appToken = appToken,
         deviceId = deviceBindingId,
+        provider = connectionProvider,
         localInferenceEngine = localInferenceEngine,
         modelProvider = { localModelManager.selectedModel() }
     )
