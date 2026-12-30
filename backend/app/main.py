@@ -67,6 +67,7 @@ async def health():
     return {
         "status": "ok",
         "cloud_configured": bool(API_KEY and MODEL),
+        "chatgpt_configured": bool(OPENAI_API_KEY and OPENAI_MODEL),
         "device_bound": bool(APP_ALLOWED_DEVICE_ID)
     }
 
@@ -85,6 +86,8 @@ async def chat(
     if req.imageData and (not provider_key or not provider_model):
         raise HTTPException(status_code=503, detail="Image analysis is not configured for this provider")
     if not provider_key or not provider_model:
+        if req.provider == "chatgpt":
+            raise HTTPException(status_code=503, detail="ChatGPT provider is not configured on the server")
         return ChatResponse(reply=local_reply(req.message), source="local",
                             conversationId=req.conversationId, mood="متأمل")
 
