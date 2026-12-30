@@ -3,6 +3,7 @@ package com.casper.app.data
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -61,9 +62,18 @@ class ChatRepository(
                 .build()
 
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) error("Server returned ${response.code}")
+                val responseText = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    // Preserve the server's safe diagnostic detail instead of hiding it.
+                    val serverDetail = runCatching {
+                        json.parseToJsonElement(responseText)
+                            .jsonObject["detail"]?.toString()
+                            ?.trim('"')
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                    error(serverDetail ?: "Server returned HTTP ${response.code}")
+                }
                 val result = json.decodeFromString<ChatResponse>(
-                    response.body?.string() ?: error("Empty response")
+                    responseText.ifBlank { error("Empty response") }
                 )
                 if (result.source == "local" && imageData == null && provider == "casper") {
                     localAnswer(message, conversationId, memory, history, personality, taskMode)
