@@ -123,7 +123,7 @@ fun CasperApp(vm: CasperViewModel) {
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             lastActivityAt = System.currentTimeMillis()
-            vm.sendAttachment(uri, input, if (directChatGPT) "chatgpt" else null)
+            vm.sendAttachment(uri, input, if (directChatGPT) "chatgpt" else "casper")
             input = ""
             voiceStatus = ""
         }
@@ -650,7 +650,7 @@ fun CasperApp(vm: CasperViewModel) {
                         appearancePrefs.edit().putString("style", requestedStyle).putString("mode", "ask").apply()
                         botBubble = "كما طلبت! غيّرت مظهري. 👻"
                     } else {
-                        if (directChatGPT) vm.sendToChatGPT(input) else vm.send(input)
+                        vm.send(input, if (directChatGPT) "chatgpt" else "casper")
                     }
                     input = ""
                     voiceStatus = ""
