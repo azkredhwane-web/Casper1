@@ -91,6 +91,63 @@ def test_cloud_chat_forwards_local_conversation_history(monkeypatch):
         ]}
     ]
 
+def test_chatgpt_provider_uses_separate_server_credentials(monkeypatch):
+    import backend.app.main as main
+    monkeypatch.setattr(main, "OPENAI_API_KEY", "openai-test-key")
+    monkeypatch.setattr(main, "OPENAI_MODEL", "gpt-test-model")
+    monkeypatch.setattr(main, "OPENAI_BASE_URL", "https://api.openai.com/v1")
+    sent = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"message": {"content": "رد ChatGPT"}}]}
+
+    class FakeClient:
+        def __init__(self, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            pass
+
+        async def post(self, url, headers, json):
+            sent["url"] = url
+            sent["authorization"] = headers["Authorization"]
+            sent["model"] = json["model"]
+            return FakeResponse()
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
+    response = TestClient(app).post("/v1/chat", json={
+        "message": "اختبر اتصال ChatGPT",
+        "conversationId": "chatgpt-session",
+        "provider": "chatgpt"
+    }, headers=DEVICE_HEADERS)
+
+    assert response.status_code == 200
+    assert response.json()["reply"] == "رد ChatGPT"
+    assert sent["url"] == "https://api.openai.com/v1/chat/completions"
+    assert sent["authorization"] == "Bearer openai-test-key"
+    assert sent["model"] == "gpt-test-model"
+
+
+def test_chatgpt_provider_fails_clearly_when_not_configured(monkeypatch):
+    import backend.app.main as main
+    monkeypatch.setattr(main, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(main, "OPENAI_MODEL", "gpt-test-model")
+    response = TestClient(app).post("/v1/chat", json={
+        "message": "اختبر اتصال ChatGPT",
+        "conversationId": "chatgpt-session",
+        "provider": "chatgpt"
+    }, headers=DEVICE_HEADERS)
+
+    assert response.status_code == 503
+
+
 def test_image_generation_uses_configured_openai_model(monkeypatch):
     import backend.app.main as main
     monkeypatch.setattr(main, "API_KEY", "test-key")
