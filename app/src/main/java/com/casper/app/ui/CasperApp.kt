@@ -87,6 +87,8 @@ fun CasperApp(vm: CasperViewModel) {
     var showMainMenu by remember { mutableStateOf(false) }
     var showToolHub by remember { mutableStateOf(false) }
     val appearancePrefs = remember(context) { context.getSharedPreferences("casper_appearance", Context.MODE_PRIVATE) }
+    val robotWindowPrefs = remember(context) { context.getSharedPreferences("casper_robot_window", Context.MODE_PRIVATE) }
+    var showRobotWindow by remember(robotWindowPrefs) { mutableStateOf(robotWindowPrefs.getBoolean("visible", true)) }
     var appearanceMode by remember { mutableStateOf(appearancePrefs.getString("mode", "auto") ?: "auto") }
     var selectedAppearance by remember { mutableStateOf(appearancePrefs.getString("style", "ghost") ?: "ghost") }
     var currentAppearance by remember { mutableStateOf(selectedAppearance) }
@@ -353,6 +355,12 @@ fun CasperApp(vm: CasperViewModel) {
             ) {
                 Text("CASPER", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        showRobotWindow = !showRobotWindow
+                        robotWindowPrefs.edit().putBoolean("visible", showRobotWindow).apply()
+                    }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                        Text(if (showRobotWindow) "إخفاء الروبوت" else "إظهار الروبوت", color = Cyan, fontSize = 11.sp)
+                    }
                     AssistChip(onClick = {}, label = { Text(state.mode) })
                     Box {
                         IconButton(onClick = { showMainMenu = true }) {
@@ -413,7 +421,7 @@ fun CasperApp(vm: CasperViewModel) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Column(
+            if (showRobotWindow) Column(
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 if (botBubble.isNotBlank()) {
