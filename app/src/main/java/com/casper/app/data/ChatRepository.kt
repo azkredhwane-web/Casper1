@@ -35,6 +35,9 @@ class ChatRepository(
         memory: List<String> = emptyList(),
         history: List<ChatTurn> = emptyList(),
         imageData: String? = null,
+        attachmentData: String? = null,
+        attachmentName: String? = null,
+        attachmentMimeType: String? = null,
         taskMode: String = "chat",
         personality: String = "أنت كاسبر: روبوت رفيق مستقل وذكي وعفوي."
     ): ChatResponse {
@@ -46,6 +49,9 @@ class ChatRepository(
                     memory = memory,
                     history = history,
                     imageData = imageData,
+                    attachmentData = attachmentData,
+                    attachmentName = attachmentName,
+                    attachmentMimeType = attachmentMimeType,
                     taskMode = taskMode,
                     provider = provider,
                     personality = personality
@@ -82,7 +88,7 @@ class ChatRepository(
                 }
             }
         } catch (exception: Exception) {
-            if (provider == "chatgpt" || imageData != null) throw exception
+            if (provider == "chatgpt" || imageData != null || attachmentData != null) throw exception
             localAnswer(message, conversationId, memory, history, personality, taskMode)
         }
     }
