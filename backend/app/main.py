@@ -51,7 +51,7 @@ class ChatRequest(BaseModel):
     memory: List[str] = Field(default_factory=list, max_length=20)
     history: List[ChatTurn] = Field(default_factory=list, max_length=20)
     imageData: str | None = Field(default=None, max_length=5_000_000)
-    attachmentData: str | None = Field(default=None, max_length=16_000_000)
+    attachmentData: str | None = Field(default=None, max_length=17_000_000)
     attachmentName: str | None = Field(default=None, max_length=255)
     attachmentMimeType: str | None = Field(default=None, max_length=160)
     personality: str = "أنت كاسبر: شخصية مستقلة وذكية وعفوية."
