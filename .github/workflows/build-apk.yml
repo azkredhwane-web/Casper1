@@ -35,7 +35,7 @@ jobs:
           gradle-version: "8.9"
       - name: Build debug APK
         env:
-          CASPER_API_BASE: ${{ github.event.inputs.api_base || vars.CASPER_API_BASE || 'http://10.0.2.2:8000/' }}
+          CASPER_API_BASE: ${{ github.event.inputs.api_base || vars.CASPER_API_BASE || 'https://casper-api-n8tk.onrender.com/' }}
         run: |
           gradle wrapper --gradle-version 8.9
           chmod +x gradlew
