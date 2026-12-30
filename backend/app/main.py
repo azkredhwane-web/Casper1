@@ -153,7 +153,7 @@ async def chat(
         ]
     messages.append({"role": "user", "content": user_content})
     try:
-        async with httpx.AsyncClient(timeout=40) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
             response = await client.post(
                 provider_base_url + "/chat/completions",
                 headers={"Authorization": f"Bearer {provider_key}", "Content-Type": "application/json"},
