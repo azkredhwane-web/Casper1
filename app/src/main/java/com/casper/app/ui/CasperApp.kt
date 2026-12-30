@@ -132,6 +132,7 @@ fun CasperApp(vm: CasperViewModel) {
                     deviceId = vm.deviceBindingId,
                     serverUrl = vm.serverUrl,
                     appToken = vm.appToken,
+                    connectionProvider = state.connectionProvider,
                     personality = state.personality,
                     screenText = state.screenText,
                     onInputChange = { input = it },
@@ -223,6 +224,7 @@ private fun CasperTools(
     deviceId: String,
     serverUrl: String,
     appToken: String,
+    connectionProvider: String,
     personality: String,
     screenText: String,
     hasAppPin: Boolean,
@@ -235,7 +237,7 @@ private fun CasperTools(
     onGenerateImage: (String) -> Unit,
     onTranslate: (String) -> Unit,
     onSendMode: (String, String) -> Unit,
-    onSaveConnection: (String, String) -> Boolean,
+    onSaveConnection: (String, String, String) -> Boolean,
     onPersonalityChange: (String) -> Unit,
     onSetAvatar: (Uri) -> Boolean,
     onClearAvatar: () -> Unit,
@@ -266,6 +268,7 @@ private fun CasperTools(
     }
     var editedServerUrl by remember { mutableStateOf(serverUrl) }
     var editedAppToken by remember { mutableStateOf(appToken) }
+    var editedProvider by remember { mutableStateOf(connectionProvider) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onAnalyzeImage(uri, query)
     }
@@ -783,6 +786,13 @@ private fun CasperTools(
             clipboard.setPrimaryClip(ClipData.newPlainText("Casper device ID", deviceId))
             status = "نُسخ رمز الجهاز. أضفه في Render باسم APP_ALLOWED_DEVICE_ID."
         }) { Text("نسخ رمز الربط") }
+        Text("شو شو · اختيار الاتصال الذكي", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("اختر مزود الرد مع الاحتفاظ بعنوان خادم CASPER ورمز الربط الحاليين.", color = Color.LightGray, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = editedProvider == "casper", onClick = { editedProvider = "casper" }, label = { Text("CASPER") })
+            FilterChip(selected = editedProvider == "chatgpt", onClick = { editedProvider = "chatgpt" }, label = { Text("ChatGPT") })
+        }
+        Text(if (editedProvider == "chatgpt") "يتطلب إعداد OPENAI_API_KEY على الخادم؛ لا تضع المفتاح داخل التطبيق." else "يستخدم مزود CASPER الحالي وإعداداته دون حذفها.", color = Cyan, fontSize = 12.sp)
         OutlinedTextField(
             value = editedServerUrl,
             onValueChange = { editedServerUrl = it },
@@ -801,8 +811,8 @@ private fun CasperTools(
             modifier = Modifier.fillMaxWidth()
         )
         Button(onClick = {
-            status = if (onSaveConnection(editedServerUrl, editedAppToken)) {
-                "حُفظت إعدادات الخادم على هذا الهاتف."
+            status = if (onSaveConnection(editedServerUrl, editedAppToken, editedProvider)) {
+                "حُفظ اختيار الاتصال الجديد مع الاحتفاظ بإعدادات الخادم."
             } else {
                 "رابط الخادم غير صالح؛ استخدم عنواناً يبدأ بـ https://."
             }
