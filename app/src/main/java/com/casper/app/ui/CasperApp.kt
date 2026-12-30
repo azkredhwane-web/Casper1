@@ -77,6 +77,8 @@ fun CasperApp(vm: CasperViewModel) {
     var voiceStatus by remember { mutableStateOf("") }
     var showDreams by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
+    var showRoom by remember { mutableStateOf(false) }
+    var showGemi by remember { mutableStateOf(false) }
     var showGames by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
     var showReactions by remember { mutableStateOf(false) }
@@ -388,6 +390,12 @@ fun CasperApp(vm: CasperViewModel) {
                                 val restored = vm.reconnectCloud(); showMainMenu = false
                                 Toast.makeText(context, if (restored) "تم تفعيل الاتصال؛ سيُستخدم عند إرسال الرسالة التالية." else "أدخل عنوان الخادم أولاً من الأدوات.", Toast.LENGTH_SHORT).show()
                             })
+                            DropdownMenuItem(text = { Text("الغرفة الافتراضية") }, onClick = {
+                                showRoom = true; showGemi = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("GEMI · مهندس المشروع") }, onClick = {
+                                showGemi = true; showRoom = false; showMainMenu = false
+                            })
                             DropdownMenuItem(text = { Text("المظهر والتفاعلات") }, onClick = {
                                 showMainMenu = false; showAppearance = true
                             })
@@ -454,7 +462,25 @@ fun CasperApp(vm: CasperViewModel) {
                 }
             }
             Spacer(Modifier.height(3.dp))
-            if (showToolHub) {
+            if (showGemi) {
+                CasperGemiWorkbench(
+                    onAsk = { prompt, mode -> showGemi = false; vm.sendInMode(prompt, mode) },
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (showRoom) {
+                CasperVirtualRoom(
+                    mood = demoMood,
+                    expression = demoExpression,
+                    speaking = state.speaking,
+                    avatarPath = if (currentAppearance == "uploaded") state.avatarPath else null,
+                    onOpenChat = { showRoom = false },
+                    onOpenGemi = { showRoom = false; showGemi = true },
+                    onOpenTools = { showRoom = false; showTools = true },
+                    onOpenGames = { showRoom = false; showGames = true },
+                    onOpenSettings = { showRoom = false; showTools = true }
+                )
+            } else if (showToolHub) {
+
                 CasperToolHub(Modifier.weight(1f), onBack = { showToolHub = false })
             } else if (showDreams) {
                 CasperDreams(Modifier.weight(1f))
