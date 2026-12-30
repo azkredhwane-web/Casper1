@@ -11,6 +11,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.casper.app.data.CasperDatabase
@@ -275,6 +276,25 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     fun sendToChatGPT(text: String, mode: String = "fix") {
         val clean = text.trim()
         submit(clean, null, null, mode, providerOverride = "chatgpt")
+    }
+
+    fun sendAttachment(uri: Uri, question: String) {
+        val mime = getApplication<Application>().contentResolver.getType(uri).orEmpty().lowercase()
+        if (mime.startsWith("image/")) {
+            analyzeImage(uri, question)
+            return
+        }
+        if (mime.startsWith("video/")) {
+            _state.value = _state.value.copy(messages = _state.value.messages + ChatMessage(
+                System.currentTimeMillis(),
+                "تم اختيار الفيديو، لكن تحليل محتوى الفيديو غير مفعّل في جسر ChatGPT الحالي. أستطيع تفعيل رفعه وتحليل إطاراته في مرحلة دعم الفيديو.",
+                false,
+                "local"
+            ))
+            return
+        }
+        val prompt = question.trim().ifEmpty { "حلّل الملف المرفق واستخرج أهم المعلومات منه." }
+        submit(prompt, null, null, "analyze", attachmentUri = uri)
     }
 
     fun analyzeImage(uri: Uri, question: String) {
@@ -570,7 +590,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         modelProvider = { localModelManager.selectedModel() }
     )
 
-    private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String, providerOverride: String? = null) {
+    private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String, providerOverride: String? = null, attachmentUri: Uri? = null) {
         if (text.isBlank() || _state.value.busy) return
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch(Dispatchers.IO) {
@@ -579,17 +599,18 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 val activeRepo = providerOverride?.let(::createRepository) ?: repo
                 learnFromInstruction(text)
                 val image = imageUri?.let(::prepareImage) ?: capturedBitmap?.let(::prepareBitmap)
+                val attachment = attachmentUri?.let(::prepareAttachment)
                 val history = dao.getRecentMessages(session, 20).asReversed().map {
                     ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
                 }
                 dao.insertMessage(ChatMessageEntity(
                     conversationId = session,
-                    text = text,
+                    text = if (attachment != null) "$text\\n\\nمرفق: ${attachment.third}" else text,
                     fromUser = true,
                     imagePath = image?.second
                 ))
                 // Search the live web only when the user explicitly asks for current information.
-                val wantsSearch = image == null && shouldSearchWeb(text)
+                val wantsSearch = image == null && attachment == null && shouldSearchWeb(text)
                 val webResults = if (wantsSearch) runCatching {
                     webSearch.search(extractSearchQuery(text))
                 }.getOrElse { emptyList() } else emptyList()
@@ -605,6 +626,9 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     memory.toList(),
                     history,
                     image?.first,
+                    attachment?.first,
+                    attachment?.third,
+                    attachment?.second,
                     taskMode,
                     personalityPrompt(initialPersonality)
                 )
@@ -675,7 +699,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     "chat/${taskMode}/provider=${providerOverride ?: connectionProvider}",
                     exception
                 )
-                val errorReply = if (imageUri != null || capturedBitmap != null) {
+                val errorReply = if (imageUri != null || capturedBitmap != null || attachmentUri != null) {
                     "تعذّر تحليل الصورة. يمكنك إرسال رسالة نصية، أو مراجعة سجل الأخطاء من أدوات كاسبر."
                 } else {
                     "تعذّر إكمال الرد بسبب خطأ داخلي: ${exception.localizedMessage ?: exception.javaClass.simpleName}. لم تُحذف رسالتك؛ افتح سجل الأخطاء من أدوات كاسبر."
@@ -718,6 +742,31 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             .removePrefix("ابحث عن").removePrefix("ابحث لي عن")
             .removePrefix("ابحث في الإنترنت عن").removePrefix("ابحث في الانترنت عن")
             .trim().ifBlank { text.trim() }
+    }
+
+
+    private fun prepareAttachment(uri: Uri): Triple<String, String, String> {
+        val resolver = getApplication<Application>().contentResolver
+        val mime = resolver.getType(uri)?.lowercase() ?: "application/octet-stream"
+        require(!mime.startsWith("video/")) { "Video analysis is not enabled yet" }
+        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "attachment"
+        val bytes = resolver.openInputStream(uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 12 * 1024 * 1024) { "Attachment exceeds 12 MB" }
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        } ?: error("Unable to read selected attachment")
+        require(bytes.isNotEmpty()) { "Selected attachment is empty" }
+        return Triple(Base64.encodeToString(bytes, Base64.NO_WRAP), mime, name)
     }
 
     private fun prepareImage(uri: Uri): Pair<String, String> {
