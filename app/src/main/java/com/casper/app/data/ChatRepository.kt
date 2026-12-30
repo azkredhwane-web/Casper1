@@ -13,6 +13,7 @@ class ChatRepository(
     private val baseUrl: String,
     private val appToken: String = "",
     private val deviceId: String,
+    private val provider: String = "casper",
     private val localBrain: LocalBrain = LocalBrain()
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -36,6 +37,7 @@ class ChatRepository(
                 history = history,
                 imageData = imageData,
                 taskMode = taskMode,
+                provider = provider,
                 personality = personality
             ))
             val request = Request.Builder()
