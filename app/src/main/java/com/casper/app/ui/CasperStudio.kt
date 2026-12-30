@@ -149,10 +149,10 @@ fun CasperGemiWorkbench(onAsk: (String, String) -> Unit, modifier: Modifier = Mo
                         focusedLabelColor = StudioCyan, unfocusedLabelColor = Color.LightGray
                     )
                 )
-                val deviceReport = "CASPER diagnostic report\\nApp version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\\nAndroid: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\\nDevice: ${Build.MANUFACTURER} ${Build.MODEL}\\n"
+                val deviceReport = "CASPER diagnostic report\nApp version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\nAndroid: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\nDevice: ${Build.MANUFACTURER} ${Build.MODEL}\n"
                 Button(
                     onClick = {
-                        val prompt = "أنت مهندس تشخيص لتطبيق CASPER Android. حلّل التقرير التالي، صنّف الأعطال حسب الخطورة، اربط السبب المحتمل بالملفات/المكونات، واقترح خطوات إعادة الإنتاج والإصلاح واختبارات التحقق. ميّز بين الحقائق والاحتمالات. لا تدّع الوصول إلى ملفات الجهاز أو تنفيذ إصلاح لم يحدث. لا تطلب أسراراً أو مفاتيح API.\\n$deviceReport\\nسجل العطل:\\n${crashLog.ifBlank { "لم يرفق سجل؛ ابدأ بفحص بيئة التطبيق واقترح طريقة جمع سجل مناسب." }}\\nطلب المستخدم: ${request.ifBlank { "افحص حالة التطبيق وحدد الأعطال المحتملة وخطوات التحقق." }}"
+                        val prompt = "أنت مهندس تشخيص لتطبيق CASPER Android. حلّل التقرير التالي، صنّف الأعطال حسب الخطورة، اربط السبب المحتمل بالملفات/المكونات، واقترح خطوات إعادة الإنتاج والإصلاح واختبارات التحقق. ميّز بين الحقائق والاحتمالات. لا تدّع الوصول إلى ملفات الجهاز أو تنفيذ إصلاح لم يحدث. لا تطلب أسراراً أو مفاتيح API.\n$deviceReport\nسجل العطل:\n${crashLog.ifBlank { "لم يرفق سجل؛ ابدأ بفحص بيئة التطبيق واقترح طريقة جمع سجل مناسب." }}\nطلب المستخدم: ${request.ifBlank { "افحص حالة التطبيق وحدد الأعطال المحتملة وخطوات التحقق." }}"
                         onAsk(prompt, "fix")
                         diagnosticSent = true
                     },
