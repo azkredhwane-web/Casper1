@@ -297,7 +297,6 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 initialization.await()
-                val activeRepo = providerOverride?.let(::createRepository) ?: repo
                 dao.insertMessage(ChatMessageEntity(
                     conversationId = session,
                     text = "إنشاء صورة: $clean",
@@ -572,6 +571,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 initialization.await()
+                val activeRepo = providerOverride?.let(::createRepository) ?: repo
                 learnFromInstruction(text)
                 val image = imageUri?.let(::prepareImage) ?: capturedBitmap?.let(::prepareBitmap)
                 val history = dao.getRecentMessages(session, 20).asReversed().map {
