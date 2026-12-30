@@ -179,7 +179,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun send(text: String) {
+    fun send(text: String, providerOverride: String? = null) {
         val clean = text.trim()
         when {
             clean.startsWith("احفظ الأمر:") -> {
@@ -268,7 +268,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        submit(clean, null, null, "chat")
+        submit(clean, null, null, "chat", providerOverride = providerOverride)
     }
 
     fun sendInMode(text: String, mode: String) {
