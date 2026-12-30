@@ -1,4 +1,7 @@
 import os
+import base64
+import io
+import zipfile
 import logging
 import hmac
 from typing import List, Literal
@@ -48,6 +51,9 @@ class ChatRequest(BaseModel):
     memory: List[str] = Field(default_factory=list, max_length=20)
     history: List[ChatTurn] = Field(default_factory=list, max_length=20)
     imageData: str | None = Field(default=None, max_length=5_000_000)
+    attachmentData: str | None = Field(default=None, max_length=16_000_000)
+    attachmentName: str | None = Field(default=None, max_length=255)
+    attachmentMimeType: str | None = Field(default=None, max_length=160)
     personality: str = "أنت كاسبر: شخصية مستقلة وذكية وعفوية."
     taskMode: Literal["chat", "analyze", "fix", "deep_search"] = "chat"
     provider: Literal["casper", "chatgpt"] = "casper"
@@ -83,7 +89,7 @@ async def chat(
     provider_key = API_KEY if req.provider == "casper" else OPENAI_API_KEY
     provider_base_url = BASE_URL if req.provider == "casper" else OPENAI_BASE_URL
     provider_model = MODEL if req.provider == "casper" else OPENAI_MODEL
-    if req.imageData and (not provider_key or not provider_model):
+    if (req.imageData or req.attachmentData) and (not provider_key or not provider_model):
         raise HTTPException(status_code=503, detail="Image analysis is not configured for this provider")
     if not provider_key or not provider_model:
         if req.provider == "chatgpt":
@@ -111,6 +117,33 @@ async def chat(
         messages.append({"role": "system", "content": "ذكريات صرح المستخدم بحفظها: " + " | ".join(req.memory)})
     messages.extend(turn.model_dump() for turn in req.history)
     user_content = req.message
+    if req.attachmentData:
+        try:
+            raw_attachment = base64.b64decode(req.attachmentData, validate=True)
+            mime = (req.attachmentMimeType or "").lower()
+            filename = req.attachmentName or "attachment"
+            if mime.startswith("video/"):
+                raise HTTPException(status_code=415, detail="Video upload is not yet supported for AI analysis")
+            if mime == "application/pdf":
+                from pypdf import PdfReader
+                reader = PdfReader(io.BytesIO(raw_attachment))
+                extracted = "\\n".join(page.extract_text() or "" for page in reader.pages[:40])
+            elif mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+                from docx import Document
+                document = Document(io.BytesIO(raw_attachment))
+                extracted = "\\n".join(paragraph.text for paragraph in document.paragraphs)
+            elif mime.startswith("text/") or mime in {"application/json", "application/xml"}:
+                extracted = raw_attachment.decode("utf-8", errors="replace")
+            else:
+                raise HTTPException(status_code=415, detail=f"Unsupported attachment type: {mime or 'unknown'}")
+            if not extracted.strip():
+                raise HTTPException(status_code=422, detail="No readable text was found in the attachment")
+            user_content += f"\\n\\nمحتوى الملف المرفق ({filename}):\\n" + extracted[:30000]
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning("Attachment extraction failed: %s", exc)
+            raise HTTPException(status_code=422, detail="Could not read the attached document") from exc
     if req.imageData:
         if not req.imageData.startswith(("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")):
             raise HTTPException(status_code=422, detail="Unsupported image data")
