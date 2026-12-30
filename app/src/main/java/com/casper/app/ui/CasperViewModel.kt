@@ -270,6 +270,12 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         submit(clean, null, null, mode)
     }
 
+    // Send engineering diagnostics through ChatGPT without changing the user's saved Sho Sho provider.
+    fun sendToChatGPT(text: String, mode: String = "fix") {
+        val clean = text.trim()
+        submit(clean, null, null, mode, providerOverride = "chatgpt")
+    }
+
     fun analyzeImage(uri: Uri, question: String) {
         val prompt = question.trim().ifEmpty {
             "حلل الصورة المرفقة، وصف ما يظهر فيها، وميّز بوضوح بين ما تراه وما تستنتجه."
@@ -291,6 +297,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 initialization.await()
+                val activeRepo = providerOverride?.let(::createRepository) ?: repo
                 dao.insertMessage(ChatMessageEntity(
                     conversationId = session,
                     text = "إنشاء صورة: $clean",
@@ -550,16 +557,16 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    private fun createRepository() = ChatRepository(
+    private fun createRepository(provider: String = connectionProvider) = ChatRepository(
         baseUrl = if (cloudEnabled) serverUrl else "",
         appToken = appToken,
         deviceId = deviceBindingId,
-        provider = connectionProvider,
+        provider = provider,
         localInferenceEngine = localInferenceEngine,
         modelProvider = { localModelManager.selectedModel() }
     )
 
-    private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String) {
+    private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String, providerOverride: String? = null) {
         if (text.isBlank() || _state.value.busy) return
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch(Dispatchers.IO) {
@@ -587,7 +594,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                             "- ${item.title}: ${item.snippet} (المصدر: ${item.url})"
                         }
                 } else text
-                val result = repo.answer(
+                val result = activeRepo.answer(
                     promptForAssistant,
                     session,
                     memory.toList(),
