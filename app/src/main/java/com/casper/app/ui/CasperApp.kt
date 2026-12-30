@@ -28,7 +28,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeUp
@@ -591,74 +591,113 @@ fun CasperApp(vm: CasperViewModel) {
                 Text("مالك التطبيق: رضوان علي زروقي", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
             }
             Spacer(Modifier.height(2.dp))
-            if (!showDreams) Row(
-                Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            if (!showDreams) Column(
+                Modifier.fillMaxWidth()
+                    .background(Panel, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                BasicTextField(
-                    value = input, onValueChange = { input = it; lastActivityAt = System.currentTimeMillis(); selfChosenLook = null },
-                    modifier = Modifier.weight(1f).padding(10.dp),
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
-                    decorationBox = { inner -> if (input.isEmpty()) Text("اكتب لكاسبر…", color = Color.Gray); inner() }
-                )
-                TextButton(
-                    onClick = { directChatGPT = !directChatGPT },
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                    enabled = !state.busy
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(if (directChatGPT) "GPT" else "CAS", color = if (directChatGPT) Cyan else Color.LightGray, fontSize = 10.sp)
-                }
-                IconButton(
-                    onClick = { attachmentPicker.launch(arrayOf(
-                        "image/*", "video/*", "application/pdf",
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        "text/*", "application/json", "application/xml"
-                    )) },
-                    enabled = !state.busy
-                ) {
-                    Icon(Icons.Default.AttachFile, contentDescription = "إرفاق صورة أو فيديو أو مستند أو ملف", tint = Cyan)
-                }
-                IconButton(
-                    onClick = {
-                        if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                            try {
-                                speechLauncher.launch(
-                                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
-                                        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                                )
-                            } catch (_: ActivityNotFoundException) {
-                                voiceStatus = "لا تتوفر خدمة التعرف على الكلام في هذا الجهاز."
-                            }
-                        } else {
-                            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                    BasicTextField(
+                        value = input,
+                        onValueChange = { input = it; lastActivityAt = System.currentTimeMillis(); selfChosenLook = null },
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp),
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
+                        decorationBox = { inner ->
+                            if (input.isEmpty()) Text("اكتب لكاسبر…", color = Color.Gray)
+                            inner()
                         }
-                    },
-                    enabled = !state.busy
-                ) {
-                    Icon(Icons.Default.Mic, contentDescription = "تحدث إلى كاسبر", tint = Cyan)
-                }
-                IconButton(onClick = {
-                    lastActivityAt = System.currentTimeMillis()
-                    selfChosenLook = null
-                    val requestedStyle = requestedCasperAppearance(input, currentAppearance)
-                    if (requestedStyle != null) {
-                        currentAppearance = requestedStyle
-                        selectedAppearance = requestedStyle
-                        appearanceMode = "ask"
-                        appearancePrefs.edit().putString("style", requestedStyle).putString("mode", "ask").apply()
-                        botBubble = "كما طلبت! غيّرت مظهري. 👻"
-                    } else {
-                        vm.send(input, if (directChatGPT) "chatgpt" else "casper")
+                    )
+                    IconButton(
+                        onClick = { attachmentPicker.launch(arrayOf(
+                            "image/*", "video/*", "application/pdf",
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            "text/*", "application/json", "application/xml"
+                        )) },
+                        enabled = !state.busy,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Default.AttachFile, contentDescription = "إرفاق صورة أو فيديو أو مستند أو ملف", tint = Cyan)
                     }
-                    input = ""
-                    voiceStatus = ""
-                }, enabled = !state.busy && input.isNotBlank()) {
-                    Icon(Icons.Default.Send, contentDescription = "إرسال", tint = Cyan)
+                    IconButton(
+                        onClick = {
+                            if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                try {
+                                    speechLauncher.launch(
+                                        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                                            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                                    )
+                                } catch (_: ActivityNotFoundException) {
+                                    voiceStatus = "لا تتوفر خدمة التعرف على الكلام في هذا الجهاز."
+                                }
+                            } else {
+                                microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        enabled = !state.busy,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Default.Mic, contentDescription = "تحدث إلى كاسبر", tint = Cyan)
+                    }
+                    IconButton(
+                        onClick = {
+                            lastActivityAt = System.currentTimeMillis()
+                            selfChosenLook = null
+                            val requestedStyle = requestedCasperAppearance(input, currentAppearance)
+                            if (requestedStyle != null) {
+                                currentAppearance = requestedStyle
+                                selectedAppearance = requestedStyle
+                                appearanceMode = "ask"
+                                appearancePrefs.edit().putString("style", requestedStyle).putString("mode", "ask").apply()
+                                botBubble = "كما طلبت! غيّرت مظهري. 👻"
+                            } else {
+                                vm.send(input, if (directChatGPT) "chatgpt" else "casper")
+                            }
+                            input = ""
+                            voiceStatus = ""
+                        },
+                        enabled = !state.busy && input.isNotBlank(),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Default.ArrowUpward, contentDescription = "إرسال", tint = Cyan)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 1.dp),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { directChatGPT = false },
+                        enabled = !state.busy,
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            "CAS",
+                            color = if (!directChatGPT) Cyan else Color.LightGray,
+                            fontSize = 11.sp,
+                            fontWeight = if (!directChatGPT) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
+                    TextButton(
+                        onClick = { directChatGPT = true },
+                        enabled = !state.busy,
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            "GPT",
+                            color = if (directChatGPT) Cyan else Color.LightGray,
+                            fontSize = 11.sp,
+                            fontWeight = if (directChatGPT) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
                 }
             }
-
         }
     }
 }
