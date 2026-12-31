@@ -80,6 +80,7 @@ fun CasperApp(vm: CasperViewModel) {
     }
     var autoSpeak by remember(voicePrefs) { mutableStateOf(voicePrefs.getBoolean("auto_speak", true)) }
     var voiceStatus by remember { mutableStateOf("") }
+    var showVoiceMenu by remember { mutableStateOf(false) }
     var showDreams by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
     var showRoom by remember { mutableStateOf(false) }
@@ -472,13 +473,97 @@ fun CasperApp(vm: CasperViewModel) {
                     }
                     botBubble = reaction.third
                 }
-                IconButton(onClick = {
-                    val latestReply = state.messages.lastOrNull { !it.fromUser }
-                    if (latestReply != null && !vm.speak(latestReply.text)) {
-                        Toast.makeText(context, "محرك النطق العربي غير جاهز أو غير متوفر.", Toast.LENGTH_SHORT).show()
+                Column(
+                    Modifier.width(88.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                try {
+                                    speechLauncher.launch(
+                                        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                                            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                                    )
+                                } catch (_: ActivityNotFoundException) {
+                                    voiceStatus = "لا تتوفر خدمة التعرف على الكلام في هذا الجهاز."
+                                }
+                            } else {
+                                microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        enabled = !state.busy,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(Icons.Default.Mic, contentDescription = "إملاء صوتي", tint = Cyan)
                     }
-                }, enabled = state.messages.any { !it.fromUser }, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.Default.VolumeUp, contentDescription = "تشغيل صوت آخر رد", tint = Cyan)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(
+                            checked = autoSpeak,
+                            onCheckedChange = {
+                                autoSpeak = it
+                                voicePrefs.edit().putBoolean("auto_speak", it).apply()
+                                if (!it) vm.stopSpeaking()
+                            },
+                            modifier = Modifier.size(width = 48.dp, height = 28.dp)
+                        )
+                        Text("تلقائي", color = Color.LightGray, fontSize = 9.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                val latestReply = state.messages.lastOrNull { !it.fromUser }
+                                if (latestReply != null && !vm.speak(latestReply.text)) {
+                                    Toast.makeText(context, "محرك النطق العربي غير جاهز أو غير متوفر.", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            enabled = state.messages.any { !it.fromUser },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Default.VolumeUp, contentDescription = "تشغيل آخر رد", tint = Cyan)
+                        }
+                        IconButton(
+                            onClick = vm::stopSpeaking,
+                            enabled = state.speaking,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "إيقاف الصوت", tint = if (state.speaking) Cyan else Color.Gray)
+                        }
+                    }
+                    Box {
+                        TextButton(
+                            onClick = { showVoiceMenu = true },
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)
+                        ) {
+                            Text(state.voiceProfile, color = Cyan, fontSize = 10.sp, maxLines = 1)
+                        }
+                        DropdownMenu(
+                            expanded = showVoiceMenu,
+                            onDismissRequest = { showVoiceMenu = false }
+                        ) {
+                            listOf("أنثى", "ذكر", "ثنائي").forEach { profile ->
+                                DropdownMenuItem(
+                                    text = { Text(profile) },
+                                    onClick = { vm.setVoiceProfile(profile); showVoiceMenu = false }
+                                )
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = { directChatGPT = false },
+                            enabled = !state.busy,
+                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp)
+                        ) { Text("CAS", color = if (!directChatGPT) Cyan else Color.LightGray, fontSize = 10.sp) }
+                        TextButton(
+                            onClick = { directChatGPT = true },
+                            enabled = !state.busy,
+                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp)
+                        ) { Text("GPT", color = if (directChatGPT) Cyan else Color.LightGray, fontSize = 10.sp) }
+                    }
                 }
                 }
             }
@@ -576,15 +661,8 @@ fun CasperApp(vm: CasperViewModel) {
                     if (state.busy) item { Text("كاسبر يفكر…", color = Cyan, modifier = Modifier.padding(8.dp)) }
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = autoSpeak, onCheckedChange = {
-                    autoSpeak = it
-                    voicePrefs.edit().putBoolean("auto_speak", it).apply()
-                })
-                Text("رد صوتي تلقائي", color = Color.LightGray, fontSize = 12.sp)
-                if (voiceStatus.isNotBlank()) {
-                    Text(voiceStatus, color = Cyan, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                }
+            if (voiceStatus.isNotBlank()) {
+                Text(voiceStatus, color = Cyan, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = vm::clear) { Icon(Icons.Default.Refresh, null); Text("محادثة جديدة") }
@@ -624,28 +702,6 @@ fun CasperApp(vm: CasperViewModel) {
                     }
                     IconButton(
                         onClick = {
-                            if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                try {
-                                    speechLauncher.launch(
-                                        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
-                                            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                                    )
-                                } catch (_: ActivityNotFoundException) {
-                                    voiceStatus = "لا تتوفر خدمة التعرف على الكلام في هذا الجهاز."
-                                }
-                            } else {
-                                microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        },
-                        enabled = !state.busy,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(Icons.Default.Mic, contentDescription = "تحدث إلى كاسبر", tint = Cyan)
-                    }
-                    IconButton(
-                        onClick = {
                             lastActivityAt = System.currentTimeMillis()
                             selfChosenLook = null
                             val requestedStyle = requestedCasperAppearance(input, currentAppearance)
@@ -665,36 +721,6 @@ fun CasperApp(vm: CasperViewModel) {
                         modifier = Modifier.size(40.dp)
                     ) {
                         Icon(Icons.Default.ArrowUpward, contentDescription = "إرسال", tint = Cyan)
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 1.dp),
-                    horizontalArrangement = Arrangement.Start,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = { directChatGPT = false },
-                        enabled = !state.busy,
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
-                    ) {
-                        Text(
-                            "CAS",
-                            color = if (!directChatGPT) Cyan else Color.LightGray,
-                            fontSize = 11.sp,
-                            fontWeight = if (!directChatGPT) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                    TextButton(
-                        onClick = { directChatGPT = true },
-                        enabled = !state.busy,
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
-                    ) {
-                        Text(
-                            "GPT",
-                            color = if (directChatGPT) Cyan else Color.LightGray,
-                            fontSize = 11.sp,
-                            fontWeight = if (directChatGPT) FontWeight.Bold else FontWeight.Normal
-                        )
                     }
                 }
             }
