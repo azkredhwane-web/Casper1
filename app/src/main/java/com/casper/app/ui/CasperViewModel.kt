@@ -390,6 +390,11 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    fun stopSpeaking() {
+        textToSpeech?.stop()
+        _state.value = _state.value.copy(speaking = false, expression = "neutral")
+    }
+
     fun speak(text: String): Boolean {
         val engine = textToSpeech ?: return false
         if (!speechReady) return false
