@@ -16,11 +16,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     defaultConfig {
+        ndk { abiFilters += listOf("arm64-v8a") }
+        externalNativeBuild { cmake { cppFlags += listOf("-std=c++17", "-O3") } }
         applicationId = "com.casper.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.0.0"
+        versionCode = 12
+        versionName = "1.1.1"
         buildConfigField(
             "String",
             "DEFAULT_API_BASE",
@@ -28,6 +30,7 @@ android {
         )
         buildConfigField("String", "APP_API_TOKEN", "\"\"")
     }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     kotlinOptions {
         jvmTarget = "17"
     }
@@ -48,6 +51,7 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jsoup:jsoup:1.18.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("io.coil-kt:coil-compose:2.7.0")

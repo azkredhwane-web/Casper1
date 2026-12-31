@@ -85,3 +85,5 @@
 أضيف GitHub Actions workflow في `.github/workflows/build-apk.yml`. ارفع محتويات المشروع إلى مستودع GitHub، ثم افتح تبويب Actions وشغّل `Build Casper APK` أو انتظر البناء بعد push. عند نجاح البناء، افتح نتيجة التشغيل ونزّل artifact باسم `casper-debug-apk`، ثم فك ضغطه وثبّت `app-debug.apk` على هاتف Android. قد يطلب الهاتف السماح بالتثبيت من هذا المصدر.
 
 مهم: ملف APK لا يُعد موجوداً حتى ينجح بناء Actions. ملف debug للتجربة فقط؛ إصدار النشر يحتاج مفتاح توقيع خاصاً وإعداد release.
+
+

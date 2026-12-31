@@ -4,6 +4,10 @@ import android.app.Application
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
@@ -11,18 +15,26 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.casper.app.data.CasperDatabase
+import com.casper.app.monitor.CasperErrorLogger
 import com.casper.app.BuildConfig
 import com.casper.app.data.ChatMessage
 import com.casper.app.data.ChatMessageEntity
 import com.casper.app.data.ChatRepository
 import com.casper.app.data.ChatTurn
+import com.casper.app.data.LocalInferenceEngine
+import com.casper.app.data.LocalModelManager
 import com.casper.app.data.DeviceIdentity
 import com.casper.app.data.SavedMemoryEntity
 import com.casper.app.data.SelfUpdateRepository
 import com.casper.app.data.MiniAppEntity
+import com.casper.app.search.CasperSearchRepository
+import com.casper.app.search.CasperSearchResult
+import com.casper.app.workspace.CasperWorkspace
+import com.casper.app.workspace.WorkspaceArea
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +46,8 @@ import java.util.Locale
 import java.util.UUID
 import java.security.MessageDigest
 import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 private const val WELCOME_MESSAGE = "أهلاً! أنا كاسبر. ما الذي يشغل بالك اليوم؟"
 
@@ -42,9 +56,11 @@ data class CasperState(
     val busy: Boolean = false,
     val mood: String = "فضولي",
     val mode: String = "هجين",
+    val connectionProvider: String = "casper",
     val personality: String = "فضولي",
     val expression: String = "neutral",
     val speaking: Boolean = false,
+    val speechReady: Boolean = false,
     val avatarPath: String? = null,
     val voiceName: String = "افتراضي",
     val voiceProfile: String = "ثنائي",
@@ -64,12 +80,22 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val memory = mutableListOf<String>()
     private var speechReady = false
     private var textToSpeech: TextToSpeech? = null
-    private var repo = createRepository()
     private val selfUpdater = SelfUpdateRepository(app)
+    private val workspace = CasperWorkspace(app)
+    private val localModelManager = LocalModelManager(app)
+    private val webSearch = CasperSearchRepository(app)
+    private val localInferenceEngine = LocalInferenceEngine()
+    // Initialize the repository only after its local engine and model manager exist.
+    // Previously repo was created first, permanently capturing a null inference engine.
+    private var repo = createRepository()
     val serverUrl: String
         get() = connectionPrefs.getString("server_url", BuildConfig.DEFAULT_API_BASE).orEmpty()
+    private val cloudEnabled: Boolean
+        get() = connectionPrefs.getBoolean("cloud_enabled", true)
     val appToken: String
         get() = connectionPrefs.getString("app_token", BuildConfig.APP_API_TOKEN).orEmpty()
+    val connectionProvider: String
+        get() = connectionPrefs.getString("provider", "casper").orEmpty()
     private val session = prefs.getString("conversation_id", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("conversation_id", it).apply()
     }
@@ -82,6 +108,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(
         CasperState(
             personality = initialPersonality,
+            connectionProvider = connectionProvider,
             avatarPath = initialAvatar,
             voiceProfile = voiceProfile
         )
@@ -98,9 +125,19 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     init {
         textToSpeech = TextToSpeech(app) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val languageResult = textToSpeech?.setLanguage(Locale("ar"))
+                var languageResult = textToSpeech?.setLanguage(Locale.forLanguageTag("ar"))
+                    ?: TextToSpeech.LANG_NOT_SUPPORTED
+                if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
+                    languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    languageResult = textToSpeech?.setLanguage(Locale("ar", "SA"))
+                        ?: TextToSpeech.LANG_NOT_SUPPORTED
+                }
                 speechReady = languageResult != TextToSpeech.LANG_MISSING_DATA &&
                     languageResult != TextToSpeech.LANG_NOT_SUPPORTED
+                _state.value = _state.value.copy(speechReady = speechReady)
+            } else {
+                speechReady = false
+                _state.value = _state.value.copy(speechReady = false)
             }
         }
         textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -128,23 +165,51 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun send(text: String) {
+    private fun parseVoiceCommand(text: String): String? {
+        // Only accept a complete, explicit voice-setting command.
+        // Do not scan arbitrary chat text: for example, "اذكر" contains "ذكر".
+        val match = Regex(
+            """^(?:من فضلك\s*)?(?:اجعل|اجعلي|غيّر|غير|بدّل|بدل|أريد|اريد|اختر|استعمل|استخدم)\s+(?:(?:صوتك|الصوت|صوت)\s+)?(أنثى|أنثوية|أنثوياً|امرأة|ذكر|ذكراً|رجلاً|رجولي|ثنائي)(?:\s*[.!؟،])?$"""
+        ).matchEntire(text.trim()) ?: return null
+        return when (match.groupValues[1]) {
+            "أنثى", "أنثوية", "أنثوياً", "امرأة" -> "أنثى"
+            "ذكر", "ذكراً", "رجلاً", "رجولي" -> "ذكر"
+            "ثنائي" -> "ثنائي"
+            else -> null
+        }
+    }
+
+    fun send(text: String, providerOverride: String? = null) {
         val clean = text.trim()
-        val hasFemale = clean.contains("أنثى") || clean.contains("أنثوية") || clean.contains("امرأة")
-        val hasMale = clean.contains("ذكر") || clean.contains("رجولة") || clean.contains("رجل")
-        if (hasFemale || hasMale || clean.contains("ثنائي")) {
-            val profile = if (clean.contains("ثنائي") || (hasFemale && hasMale)) {
-                "ثنائي"
-            } else if (hasFemale) {
-                "أنثى"
-            } else {
-                "ذكر"
+        when {
+            clean.startsWith("احفظ الأمر:") -> {
+                val command = clean.removePrefix("احفظ الأمر:").trim()
+                if (command.isNotBlank()) {
+                    runCatching { workspace.saveCommand("command_${System.currentTimeMillis()}", command) }
+                    _state.value = _state.value.copy(messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(), "حفظت الأمر في مساحة كاسبر المحلية.", false, "local"
+                    ))
+                }
+                return
             }
-            setVoiceProfile(profile)
-            val confirmation = if (profile == "ثنائي") {
+            clean.startsWith("احفظ معرفة:") -> {
+                val note = clean.removePrefix("احفظ معرفة:").trim()
+                if (note.isNotBlank()) {
+                    runCatching { workspace.saveKnowledge("knowledge_${System.currentTimeMillis()}", note) }
+                    _state.value = _state.value.copy(messages = _state.value.messages + ChatMessage(
+                        System.currentTimeMillis(), "حفظت المعلومة في مساحة المعرفة المحلية.", false, "local"
+                    ))
+                }
+                return
+            }
+        }
+        val voiceCommand = parseVoiceCommand(clean)
+        if (voiceCommand != null) {
+            setVoiceProfile(voiceCommand)
+            val confirmation = if (voiceCommand == "ثنائي") {
                 "فعّلت وضع الصوت الثنائي: أنثى وذكر بالتناوب."
             } else {
-                "فعّلت صوت $profile دون تغيير أوامر الشخصية أو الأسلوب."
+                "فعّلت صوت $voiceCommand دون تغيير أوامر الشخصية أو الأسلوب."
             }
             _state.value = _state.value.copy(
                 messages = _state.value.messages + ChatMessage(
@@ -154,9 +219,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     "local"
                 )
             )
-            if (clean.matches(Regex("^(أريد |اجعل |استعمل |اختر )?(صوت)?.*(أنثى|ذكر|ثنائي).*$"))) {
-                return
-            }
+            return
         }
         if (clean.startsWith("أنشئ تطبيق")) {
             val name = clean
@@ -205,7 +268,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        submit(clean, null, null, "chat")
+        submit(clean, null, null, "chat", providerOverride = providerOverride)
     }
 
     fun sendInMode(text: String, mode: String) {
@@ -213,11 +276,34 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         submit(clean, null, null, mode)
     }
 
-    fun analyzeImage(uri: Uri, question: String) {
+    // Send engineering diagnostics through ChatGPT without changing the user's saved Sho Sho provider.
+    fun sendToChatGPT(text: String, mode: String = "fix") {
+        val clean = text.trim()
+        submit(clean, null, null, mode, providerOverride = "chatgpt")
+    }
+
+    fun sendAttachment(uri: Uri, question: String, providerOverride: String? = null) {
+        val mime = getApplication<Application>().contentResolver.getType(uri).orEmpty().lowercase()
+        if (mime.startsWith("image/")) {
+            analyzeImage(uri, question, providerOverride)
+            return
+        }
+        if (mime.startsWith("video/")) {
+            val prompt = question.trim().ifEmpty {
+                "حلّل الفيديو اعتماداً على اللقطات الزمنية المرفقة، وصف تسلسل المشاهد وما يمكن استنتاجه. وضّح أن الصوت غير مرفق."
+            }
+            submit(prompt, null, null, "analyze", providerOverride = providerOverride, videoUri = uri)
+            return
+        }
+        val prompt = question.trim().ifEmpty { "حلّل الملف المرفق واستخرج أهم المعلومات منه." }
+        submit(prompt, null, null, "analyze", providerOverride = providerOverride, attachmentUri = uri)
+    }
+
+    fun analyzeImage(uri: Uri, question: String, providerOverride: String? = null) {
         val prompt = question.trim().ifEmpty {
             "حلل الصورة المرفقة، وصف ما يظهر فيها، وميّز بوضوح بين ما تراه وما تستنتجه."
         }
-        submit(prompt, uri, null, "analyze")
+        submit(prompt, uri, null, "analyze", providerOverride = providerOverride)
     }
 
     fun analyzeImage(bitmap: Bitmap, question: String) {
@@ -250,6 +336,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(busy = false, mode = "متصل")
             } catch (exception: Exception) {
                 Log.e("CasperViewModel", "Image generation failed", exception)
+                CasperErrorLogger.record(getApplication<Application>(), "image-generation", exception)
                 _state.value = _state.value.copy(
                     messages = _state.value.messages + ChatMessage(
                         System.currentTimeMillis(),
@@ -280,21 +367,26 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(busy = false, mode = "متصل")
             } catch (exception: Exception) {
                 Log.e("CasperViewModel", "Translation failed", exception)
+                CasperErrorLogger.record(getApplication<Application>(), "translation", exception)
                 onResult("تعذرت الترجمة. تحقق من إعدادات الخادم واتصال الإنترنت.")
                 _state.value = _state.value.copy(busy = false)
             }
         }
     }
 
-    fun saveConnectionSettings(serverUrl: String, appToken: String): Boolean {
+    fun saveConnectionSettings(serverUrl: String, appToken: String, provider: String = connectionProvider): Boolean {
         val normalizedUrl = serverUrl.trim().trimEnd('/') + "/"
         val uri = Uri.parse(normalizedUrl)
         if (uri.host.isNullOrBlank() || uri.scheme !in setOf("https", "http")) return false
+        if (provider !in setOf("casper", "chatgpt")) return false
         connectionPrefs.edit()
             .putString("server_url", normalizedUrl)
             .putString("app_token", appToken.trim())
+            .putString("provider", provider)
+            .putBoolean("cloud_enabled", true)
             .apply()
         repo = createRepository()
+        _state.value = _state.value.copy(connectionProvider = provider)
         return true
     }
 
@@ -475,44 +567,134 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         getApplication<Application>().startActivity(intent)
     }
 
-    private fun createRepository() = ChatRepository(
-        baseUrl = serverUrl,
+    fun readErrorLog(): String = CasperErrorLogger.read(getApplication<Application>())
+
+    fun disconnectCloud() {
+        connectionPrefs.edit().putBoolean("cloud_enabled", false).apply()
+        repo = createRepository()
+        _state.value = _state.value.copy(mode = "محلي")
+    }
+
+    fun reconnectCloud(): Boolean {
+        if (serverUrl.isBlank()) return false
+        connectionPrefs.edit().putBoolean("cloud_enabled", true).apply()
+        repo = createRepository()
+        _state.value = _state.value.copy(mode = "هجين")
+        return true
+    }
+
+    private fun createRepository(provider: String = connectionProvider) = ChatRepository(
+        // Explicit GPT turns must always use the configured cloud endpoint,
+        // even when the general CASPER local/cloud switch is disabled.
+        baseUrl = if (cloudEnabled || provider == "chatgpt") serverUrl else "",
         appToken = appToken,
-        deviceId = deviceBindingId
+        deviceId = deviceBindingId,
+        provider = provider,
+        localInferenceEngine = localInferenceEngine,
+        modelProvider = { localModelManager.selectedModel() }
     )
 
-    private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String) {
+    private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String, providerOverride: String? = null, attachmentUri: Uri? = null, videoUri: Uri? = null) {
         if (text.isBlank() || _state.value.busy) return
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 initialization.await()
+                val activeRepo = providerOverride?.let(::createRepository) ?: repo
                 learnFromInstruction(text)
-                val image = imageUri?.let(::prepareImage) ?: capturedBitmap?.let(::prepareBitmap)
+                val image = imageUri?.let(::prepareImage)
+                    ?: capturedBitmap?.let(::prepareBitmap)
+                    ?: videoUri?.let { uri ->
+                        val contactSheet = prepareVideoContactSheet(uri)
+                        try {
+                            prepareBitmap(contactSheet)
+                        } finally {
+                            contactSheet.recycle()
+                        }
+                    }
+                val attachment = attachmentUri?.let(::prepareAttachment)
                 val history = dao.getRecentMessages(session, 20).asReversed().map {
                     ChatTurn(if (it.fromUser) "user" else "assistant", it.text)
                 }
                 dao.insertMessage(ChatMessageEntity(
                     conversationId = session,
-                    text = text,
+                    text = if (attachment != null) "$text\\n\\nمرفق: ${attachment.third}" else text,
                     fromUser = true,
                     imagePath = image?.second
                 ))
-                val result = repo.answer(
-                    text,
+                // Search the live web only when the user explicitly asks for current information.
+                val wantsSearch = image == null && attachment == null && shouldSearchWeb(text)
+                val webResults = if (wantsSearch) runCatching {
+                    webSearch.search(extractSearchQuery(text))
+                }.getOrElse { emptyList() } else emptyList()
+                val promptForAssistant = if (webResults.isNotEmpty()) {
+                    text + "\n\nنتائج بحث حديثة من الإنترنت (استخدمها للإجابة، ولا تضف حقائق غير موجودة فيها):\n" +
+                        webResults.take(8).joinToString("\n") { item ->
+                            "- ${item.title}: ${item.snippet} (المصدر: ${item.url})"
+                        }
+                } else text
+                val result = activeRepo.answer(
+                    promptForAssistant,
                     session,
                     memory.toList(),
                     history,
                     image?.first,
+                    attachment?.first,
+                    attachment?.third,
+                    attachment?.second,
                     taskMode,
                     personalityPrompt(initialPersonality)
                 )
+                val finalReply = buildString {
+                    append(result.reply)
+                    if (wantsSearch && webResults.isEmpty()) {
+                        append("\n\nلم أتمكن من جلب نتائج الإنترنت الآن. تحقق من الاتصال وحاول مجدداً.")
+                    } else if (webResults.isNotEmpty()) {
+                        append("\n\nالمصادر التي عُثر عليها:")
+                        webResults.take(5).forEachIndexed { index, item ->
+                            append("\n${index + 1}. ${item.title}\n${item.url}")
+                        }
+                    }
+                }
                 dao.insertMessage(ChatMessageEntity(
                     conversationId = session,
-                    text = result.reply,
+                    text = finalReply,
                     fromUser = false,
-                    source = result.source
+                    source = if (webResults.isNotEmpty()) "web+${result.source}" else result.source
                 ))
+                // Keep a rolling local transcript backup in CASPER Workspace.
+                runCatching {
+                    val snapshot = JSONArray()
+                    (history + listOf(
+                        ChatTurn("user", text),
+                        ChatTurn("assistant", result.reply)
+                    )).takeLast(40).forEach { turn ->
+                        snapshot.put(JSONObject().put("role", turn.role).put("text", turn.content))
+                    }
+                    workspace.store(
+                        WorkspaceArea.BACKUPS,
+                        "conversation_latest.json",
+                        JSONObject()
+                            .put("conversation_id", session)
+                            .put("saved_at", System.currentTimeMillis())
+                            .put("turns", snapshot)
+                            .toString(2).toByteArray(Charsets.UTF_8)
+                    )
+                }.onFailure { Log.w("CasperWorkspace", "Could not save conversation backup", it) }
+
+                // Archive code/build outputs as immutable local revisions.
+                if (taskMode.contains("code", ignoreCase = true) ||
+                    taskMode.contains("build", ignoreCase = true) ||
+                    text.contains("اكتب كود", ignoreCase = true) ||
+                    text.contains("أنشئ كود", ignoreCase = true)) {
+                    runCatching {
+                        workspace.saveRevision(
+                            "assistant_output.txt",
+                            result.reply.toByteArray(Charsets.UTF_8),
+                            "طلب: ${text.take(300)}"
+                        )
+                    }.onFailure { Log.w("CasperWorkspace", "Could not archive code output", it) }
+                }
                 _state.value = _state.value.copy(
                     busy = false,
                     mood = result.mood,
@@ -524,19 +706,80 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     mode = if (result.source == "cloud") "متصل" else "محلي"
                 )
             } catch (exception: Exception) {
-                Log.e("CasperViewModel", "Image analysis failed", exception)
-                _state.value = _state.value.copy(
-                    messages = _state.value.messages + ChatMessage(
-                        System.currentTimeMillis(),
-                        if (imageUri != null || capturedBitmap != null) "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات نموذج الصور."
-                        else "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين.",
-                        false,
-                        "local"
-                    ),
-                    busy = false
+                Log.e("CasperViewModel", "Chat submission failed", exception)
+                CasperErrorLogger.record(
+                    getApplication<Application>(),
+                    "chat/${taskMode}/provider=${providerOverride ?: connectionProvider}",
+                    exception
                 )
+                val errorReply = if (imageUri != null || capturedBitmap != null || attachmentUri != null || videoUri != null) {
+                    "تعذّر تحليل الصورة. يمكنك إرسال رسالة نصية، أو مراجعة سجل الأخطاء من أدوات كاسبر."
+                } else {
+                    "تعذّر إكمال الرد بسبب خطأ داخلي: ${exception.localizedMessage ?: exception.javaClass.simpleName}. لم تُحذف رسالتك؛ افتح سجل الأخطاء من أدوات كاسبر."
+                }
+                // Persist the failure reply: the Room message observer replaces transient UI state.
+                runCatching {
+                    dao.insertMessage(
+                        ChatMessageEntity(
+                            conversationId = session,
+                            text = errorReply,
+                            fromUser = false,
+                            source = "error"
+                        )
+                    )
+                }.onFailure { dbError ->
+                    Log.e("CasperViewModel", "Could not persist chat error", dbError)
+                    _state.value = _state.value.copy(
+                        messages = _state.value.messages + ChatMessage(
+                            System.currentTimeMillis(), errorReply, false, "error"
+                        )
+                    )
+                }
+                _state.value = _state.value.copy(busy = false)
             }
         }
+    }
+
+    private fun shouldSearchWeb(text: String): Boolean {
+        val value = text.trim().lowercase(Locale("ar"))
+        val cues = listOf(
+            "ابحث", "بحث في الإنترنت", "ابحث في الانترنت", "على الإنترنت", "على الانترنت",
+            "آخر الأخبار", "اخر الاخبار", "اليوم", "حالياً", "حاليا", "最新", "آخر تحديث",
+            "اخر تحديث", "سعر اليوم", "ما الجديد", "مصادر", "مواقع"
+        )
+        return cues.any { value.contains(it) }
+    }
+
+    private fun extractSearchQuery(text: String): String {
+        return text.trim()
+            .removePrefix("ابحث عن").removePrefix("ابحث لي عن")
+            .removePrefix("ابحث في الإنترنت عن").removePrefix("ابحث في الانترنت عن")
+            .trim().ifBlank { text.trim() }
+    }
+
+
+    private fun prepareAttachment(uri: Uri): Triple<String, String, String> {
+        val resolver = getApplication<Application>().contentResolver
+        val mime = resolver.getType(uri)?.lowercase() ?: "application/octet-stream"
+        require(!mime.startsWith("video/")) { "Video analysis is not enabled yet" }
+        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "attachment"
+        val bytes = resolver.openInputStream(uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 12 * 1024 * 1024) { "Attachment exceeds 12 MB" }
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        } ?: error("Unable to read selected attachment")
+        require(bytes.isNotEmpty()) { "Selected attachment is empty" }
+        return Triple(Base64.encodeToString(bytes, Base64.NO_WRAP), mime, name)
     }
 
     private fun prepareImage(uri: Uri): Pair<String, String> {
@@ -553,6 +796,64 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             BitmapFactory.decodeStream(it, null, options)
         } ?: error("Unable to decode selected image")
         return prepareBitmap(bitmap)
+    }
+
+    private fun prepareVideoContactSheet(uri: Uri): Bitmap {
+        val retriever = MediaMetadataRetriever()
+        val frames = mutableListOf<Pair<Long, Bitmap>>()
+        try {
+            retriever.setDataSource(getApplication<Application>(), uri)
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                ?: error("Unable to read video duration")
+            require(durationMs > 0L) { "The selected video is empty or unreadable" }
+            require(durationMs <= 5 * 60 * 1000L) { "Video analysis is limited to clips up to 5 minutes" }
+
+            val sampleTimes = (0..5).map { index -> durationMs * index / 5 }
+            sampleTimes.forEach { timeMs ->
+                retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?.let { frame -> frames.add(timeMs to frame) }
+            }
+            require(frames.isNotEmpty()) { "No readable frames could be extracted from the video" }
+
+            val cellWidth = 320
+            val imageHeight = 180
+            val cellHeight = 204
+            val columns = 3
+            val rows = (frames.size + columns - 1) / columns
+            val sheet = Bitmap.createBitmap(cellWidth * columns, cellHeight * rows, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(sheet)
+            canvas.drawColor(android.graphics.Color.BLACK)
+            val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = 16f
+            }
+
+            frames.forEachIndexed { index, entry ->
+                val (timeMs, frame) = entry
+                val column = index % columns
+                val row = index / columns
+                val left = (column * cellWidth).toFloat()
+                val top = (row * cellHeight).toFloat()
+                val scale = minOf(cellWidth.toFloat() / frame.width, imageHeight.toFloat() / frame.height)
+                val width = frame.width * scale
+                val height = frame.height * scale
+                val destination = RectF(
+                    left + (cellWidth - width) / 2f,
+                    top + (imageHeight - height) / 2f,
+                    left + (cellWidth + width) / 2f,
+                    top + (imageHeight + height) / 2f
+                )
+                canvas.drawBitmap(frame, null, destination, imagePaint)
+                val seconds = timeMs / 1000.0
+                canvas.drawText("Frame ${index + 1} • ${"%.1f".format(Locale.US, seconds)}s", left + 8f, top + 198f, labelPaint)
+                frame.recycle()
+            }
+            return sheet
+        } finally {
+            frames.forEach { (_, frame) -> if (!frame.isRecycled) frame.recycle() }
+            retriever.release()
+        }
     }
 
     private fun prepareBitmap(bitmap: Bitmap): Pair<String, String> {

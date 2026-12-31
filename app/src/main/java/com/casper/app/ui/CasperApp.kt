@@ -28,17 +28,23 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,6 +53,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.casper.app.data.ChatMessage
+import com.casper.app.workspace.CasperWorkspaceActivity
+import com.casper.app.search.CasperSearchActivity
+import com.casper.app.monitor.CasperMonitorActivity
+import com.casper.app.CasperDeviceAccessActivity
 import com.casper.app.service.CasperOverlayService
 import java.io.File
 import java.time.LocalDateTime
@@ -62,68 +72,439 @@ private val Cyan = Color(0xFF53D7F5)
 fun CasperApp(vm: CasperViewModel) {
     val context = LocalContext.current
     val state by vm.state.collectAsState()
+    val voicePrefs = remember(context) { context.getSharedPreferences("casper_voice", Context.MODE_PRIVATE) }
     var input by remember { mutableStateOf("") }
+    var directChatGPT by remember { mutableStateOf(state.connectionProvider == "chatgpt") }
+    LaunchedEffect(state.connectionProvider) {
+        directChatGPT = state.connectionProvider == "chatgpt"
+    }
+    var autoSpeak by remember(voicePrefs) { mutableStateOf(voicePrefs.getBoolean("auto_speak", true)) }
+    var voiceStatus by remember { mutableStateOf("") }
     var showDreams by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
+    var showRoom by remember { mutableStateOf(false) }
+    var showGemi by remember { mutableStateOf(false) }
     var showGames by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
+    var showReactions by remember { mutableStateOf(false) }
+    var showAppearance by remember { mutableStateOf(false) }
+    var showMainMenu by remember { mutableStateOf(false) }
+    var showToolHub by remember { mutableStateOf(false) }
+    val appearancePrefs = remember(context) { context.getSharedPreferences("casper_appearance", Context.MODE_PRIVATE) }
+    val robotWindowPrefs = remember(context) { context.getSharedPreferences("casper_robot_window", Context.MODE_PRIVATE) }
+    var showRobotWindow by remember(robotWindowPrefs) { mutableStateOf(robotWindowPrefs.getBoolean("visible", true)) }
+    var appearanceMode by remember { mutableStateOf(appearancePrefs.getString("mode", "auto") ?: "auto") }
+    var selectedAppearance by remember { mutableStateOf(appearancePrefs.getString("style", "ghost") ?: "ghost") }
+    var currentAppearance by remember { mutableStateOf(selectedAppearance) }
+    var avatarEffect by remember { mutableStateOf("") }
+    var botBubble by remember { mutableStateOf("المسني لأتفاعل معك!") }
+    var pokeCount by remember { mutableStateOf(0) }
+    var lastPokeAt by remember { mutableStateOf(0L) }
+    var lastActivityAt by remember { mutableStateOf(System.currentTimeMillis()) }
+    var lastAutonomousAt by remember { mutableStateOf(0L) }
+    var autonomousCycle by remember { mutableStateOf(0) }
+    var selfChosenLook by remember { mutableStateOf<String?>(null) }
+    var demoExpression by remember { mutableStateOf(state.expression) }
+    var demoMood by remember { mutableStateOf(state.mood) }
+
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val recognized = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!recognized.isNullOrBlank()) {
+                input = recognized
+                voiceStatus = "تم تحويل كلامك إلى نص؛ اضغط إرسال لإرساله."
+            } else {
+                voiceStatus = "لم يتم التعرف على كلام واضح."
+            }
+        }
+    }
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            lastActivityAt = System.currentTimeMillis()
+            vm.sendAttachment(uri, input, if (directChatGPT) "chatgpt" else "casper")
+            input = ""
+            voiceStatus = ""
+        }
+    }
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            try {
+                speechLauncher.launch(
+                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                )
+            } catch (_: ActivityNotFoundException) {
+                voiceStatus = "لا تتوفر خدمة التعرف على الكلام في هذا الجهاز."
+            }
+        } else {
+            voiceStatus = "اسمح باستخدام الميكروفون لتفعيل الإدخال الصوتي."
+        }
+    }
+    LaunchedEffect(botBubble) {
+        if (botBubble.isNotBlank()) {
+            delay(2400)
+            botBubble = ""
+            demoMood = state.mood
+            demoExpression = state.expression
+            avatarEffect = ""
+        }
+    }
+    // Connect only new live turns to the existing robot animation.
+    // Historical messages loaded at startup must not trigger a false reaction.
+    var lastRobotMessageId by remember { mutableStateOf<Long?>(null) }
+    var waitingForRobotReply by remember { mutableStateOf(false) }
+    LaunchedEffect(state.messages.lastOrNull()?.id, state.busy, state.mood) {
+        val latest = state.messages.lastOrNull() ?: return@LaunchedEffect
+        if (latest.id == -1L || latest.id == lastRobotMessageId) return@LaunchedEffect
+
+        val isNewUserTurn = latest.fromUser && state.busy
+        val isNewRobotReply = !latest.fromUser && waitingForRobotReply
+        if (!isNewUserTurn && !isNewRobotReply) return@LaunchedEffect
+
+        lastRobotMessageId = latest.id
+        lastActivityAt = System.currentTimeMillis()
+        selfChosenLook = null
+
+        val reaction = robotReactionForMessage(
+            text = latest.text,
+            fromUser = latest.fromUser,
+            modelMood = state.mood
+        )
+        demoMood = reaction.mood
+        demoExpression = reaction.expression
+        avatarEffect = reaction.emoji
+        botBubble = if (latest.fromUser) {
+            waitingForRobotReply = true
+            val preview = latest.text.trim().replace("\\s+".toRegex(), " ").take(72)
+            "${reaction.prefix}${if (preview.isNotBlank()) " «$preview»" else ""}"
+        } else {
+            waitingForRobotReply = false
+            val preview = latest.text.trim().replace("\\s+".toRegex(), " ").take(96)
+            if (preview.isBlank()) reaction.prefix else "${reaction.prefix} $preview"
+        }
+
+        if (appearanceMode == "auto" && currentAppearance != "uploaded") {
+            currentAppearance = reaction.appearance
+        }
+    }
+    LaunchedEffect(appearanceMode, state.mood, state.messages.size, avatarEffect, selfChosenLook) {
+        if (appearanceMode == "auto" && currentAppearance != "uploaded") {
+            currentAppearance = selfChosenLook ?: when {
+                avatarEffect == "🌸" || avatarEffect == "🎁💗" || avatarEffect == "✨" -> "flower"
+                avatarEffect == "🍬" -> "candy"
+                avatarEffect == "🔨" || avatarEffect == "💥" -> "comic"
+                avatarEffect == "😊" -> "sunny"
+                avatarEffect == "🤔" -> "night"
+                avatarEffect == "😌" -> "mint"
+                state.mood.contains("فرح") || state.mood.contains("متفاعل") -> "sunny"
+                state.mood.contains("حزن") -> "moon"
+                state.mood.contains("متأمل") || state.mood.contains("قلق") -> "night"
+                else -> listOf("ghost", "blue", "mint")[(state.messages.size + avatarEffect.length) % 3]
+            }
+        }
+    }
+    // Casper may initiate a brief self-expression while the user is away.
+    // This is a lightweight character behavior, not a change to the AI reply engine.
+    LaunchedEffect(appearanceMode, state.busy, state.messages.size) {
+        while (true) {
+            delay(15000)
+            val now = System.currentTimeMillis()
+            val idleLongEnough = now - lastActivityAt >= 60000L
+            val cooldownPassed = now - lastAutonomousAt >= 120000L
+            if (appearanceMode == "auto" && !state.busy && state.messages.isNotEmpty() &&
+                idleLongEnough && cooldownPassed && botBubble.isBlank()) {
+                autonomousCycle += 1
+                lastAutonomousAt = now
+                val moment = autonomousCycle % 4
+                val selfExpression = when (moment) {
+                    0 -> Triple("😊", "happy", "أشعر بالمرح اليوم! 👻")
+                    1 -> Triple("🤔", "thinking", "دعني أغيّر هيئتي قليلاً… ما رأيك؟")
+                    2 -> Triple("😌", "calm", "سأستريح قليلاً بهذا المظهر.")
+                    else -> Triple("✨", "surprised", "فكرة! أريد تجربة مظهر جديد.")
+                }
+                demoMood = when (moment) {
+                    0 -> "مرح"
+                    1 -> "متأمل"
+                    2 -> "هادئ"
+                    else -> "متحمس"
+                }
+                demoExpression = selfExpression.second
+                avatarEffect = selfExpression.first
+                selfChosenLook = when (moment) {
+                    0 -> "sunny"
+                    1 -> "night"
+                    2 -> "mint"
+                    else -> "flower"
+                }
+                currentAppearance = selfChosenLook!!
+                botBubble = selfExpression.third
+            }
+        }
+    }
+    LaunchedEffect(state.messages.size, state.busy, autoSpeak, state.speechReady) {
+        if (autoSpeak && state.speechReady && state.messages.isNotEmpty() && !state.busy) {
+            val latest = state.messages.last()
+            if (!latest.fromUser && latest.id != -1L) vm.speak(latest.text)
+        }
+    }
+    if (showAppearance) {
+        AlertDialog(
+            onDismissRequest = { showAppearance = false },
+            title = { Text("مظهر كاسبر") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("طريقة تغيير المظهر", fontWeight = FontWeight.Bold)
+                    listOf("auto" to "تلقائي حسب الحالة", "ask" to "بطلب المستخدم", "fixed" to "تثبيت مظهر محدد").forEach { (mode, label) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(
+                                selected = appearanceMode == mode,
+                                onClick = {
+                                    appearanceMode = mode
+                                    appearancePrefs.edit().putString("mode", mode).apply()
+                                    if (mode == "fixed") currentAppearance = selectedAppearance
+                                }
+                            )
+                            Text(label, color = Color.White)
+                        }
+                    }
+                    Divider()
+                    Text("اختر الشكل", fontWeight = FontWeight.Bold)
+                    listOf(
+                        "ghost" to "👻 الشبح الأبيض",
+                        "blue" to "💙 الشبح الأزرق",
+                        "mint" to "🟢 الشبح النعناعي",
+                        "flower" to "🌸 الشبح المزهر",
+                        "candy" to "🍬 شبح الحلوى",
+                        "gold" to "⭐ الشبح الذهبي",
+                        "night" to "🌙 الشبح الليلي",
+                        "comic" to "💥 الشبح الكرتوني"
+                    ).forEach { (style, label) ->
+                        TextButton(onClick = {
+                            selectedAppearance = style
+                            currentAppearance = style
+                            appearanceMode = "fixed"
+                            appearancePrefs.edit().putString("style", style).putString("mode", "fixed").apply()
+                            showAppearance = false
+                            botBubble = "اخترت مظهري الجديد! $label"
+                        }) { Text(label, color = Cyan) }
+                    }
+                    if (state.avatarPath != null) {
+                        TextButton(onClick = {
+                            currentAppearance = "uploaded"
+                            selectedAppearance = "uploaded"
+                            appearanceMode = "fixed"
+                            appearancePrefs.edit().putString("style", "uploaded").putString("mode", "fixed").apply()
+                            showAppearance = false
+                        }) { Text("🖼️ العودة إلى صورتي الخاصة", color = Cyan) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("إغلاق") } }
+        )
+    }
+    if (showReactions) {
+        AlertDialog(
+            onDismissRequest = { showReactions = false },
+            title = { Text("اختر تفاعلاً مع كاسبر") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("الهدايا والمؤثرات", fontWeight = FontWeight.Bold)
+                    listOf(
+                        "🔨" to "طرقة كرتونية",
+                        "🌸" to "زهور",
+                        "🍬" to "حلوى",
+                        "🥚" to "بيضة كرتونية",
+                        "🎁💗" to "هدية قلب",
+                        "💥" to "انفجار كرتوني"
+                    ).forEach { (emoji, label) ->
+                        TextButton(onClick = {
+                            avatarEffect = emoji
+                            showReactions = false
+                        }) { Text("$emoji  $label") }
+                    }
+                    Divider()
+                    Text("حالة الشخصية", fontWeight = FontWeight.Bold)
+                    listOf(
+                        Triple("😠", "غاضب", "angry"),
+                        Triple("😊", "فرح", "happy"),
+                        Triple("😢", "حزين", "sad"),
+                        Triple("🥳", "سعيد", "joyful"),
+                        Triple("🤔", "متأمل", "thinking"),
+                        Triple("😌", "هادئ", "calm")
+                    ).forEach { (emoji, label, expression) ->
+                        TextButton(onClick = {
+                            demoMood = label
+                            demoExpression = expression
+                            avatarEffect = emoji
+                            showReactions = false
+                        }) { Text("$emoji  $label") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showReactions = false }) { Text("إغلاق") }
+            }
+        )
+    }
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("CASPER", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
-                        showDreams = !showDreams
-                        showTools = false
-                        showGames = false
-                        showTemplates = false
-                    }) {
-                        Text(if (showDreams) "المحادثة" else "أحلامي", color = Cyan)
-                    }
-                    TextButton(onClick = {
-                        showTools = !showTools
-                        showDreams = false
-                        showGames = false
-                        showTemplates = false
-                    }) {
-                        Text(if (showTools) "المحادثة" else "أدوات", color = Cyan)
-                    }
-                    TextButton(onClick = {
-                        showGames = !showGames
-                        showDreams = false
-                        showTools = false
-                        showTemplates = false
-                    }) {
-                        Text(if (showGames) "المحادثة" else "ألعاب", color = Cyan)
-                    }
-                    TextButton(onClick = {
-                        showTemplates = !showTemplates
-                        showDreams = false
-                        showTools = false
-                        showGames = false
-                    }) {
-                        Text(if (showTemplates) "المحادثة" else "قوالب", color = Cyan)
+                        showRobotWindow = !showRobotWindow
+                        robotWindowPrefs.edit().putBoolean("visible", showRobotWindow).apply()
+                    }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                        Text(if (showRobotWindow) "إخفاء الروبوت" else "إظهار الروبوت", color = Cyan, fontSize = 11.sp)
                     }
                     AssistChip(onClick = {}, label = { Text(state.mode) })
+                    Box {
+                        IconButton(onClick = { showMainMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "قائمة CASPER", tint = Cyan)
+                        }
+                        DropdownMenu(expanded = showMainMenu, onDismissRequest = { showMainMenu = false }) {
+                            DropdownMenuItem(text = { Text("المحادثة") }, onClick = {
+                                showDreams = false; showTools = false; showGames = false; showTemplates = false; showToolHub = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("مساحة الملفات والتنزيلات") }, onClick = {
+                                showMainMenu = false
+                                context.startActivity(Intent(context, CasperWorkspaceActivity::class.java))
+                            })
+                            DropdownMenuItem(text = { Text("البحث على الإنترنت") }, onClick = {
+                                showMainMenu = false
+                                context.startActivity(Intent(context, CasperSearchActivity::class.java))
+                            })
+                            DropdownMenuItem(text = { Text("الأدوات والملفات") }, onClick = {
+                                showTools = true; showDreams = false; showGames = false; showTemplates = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("دمج الأدوات") }, onClick = { showToolHub = true; showDreams = false; showTools = false; showGames = false; showTemplates = false; showMainMenu = false })
+                            DropdownMenuItem(text = { Text("الأحلام والذكريات") }, onClick = {
+                                showDreams = true; showTools = false; showGames = false; showTemplates = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("الألعاب") }, onClick = {
+                                showGames = true; showDreams = false; showTools = false; showTemplates = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("القوالب والتطبيقات") }, onClick = {
+                                showTemplates = true; showDreams = false; showTools = false; showGames = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("إدارة الهاتف والصلاحيات") }, onClick = {
+                                showMainMenu = false
+                                context.startActivity(Intent(context, CasperDeviceAccessActivity::class.java))
+                            })
+                            DropdownMenuItem(text = { Text("مراقبة التطبيق وسجل الأخطاء") }, onClick = {
+                                showMainMenu = false
+                                context.startActivity(Intent(context, CasperMonitorActivity::class.java))
+                            })
+                            DropdownMenuItem(text = { Text("قطع الاتصال السحابي") }, onClick = {
+                                vm.disconnectCloud(); showMainMenu = false
+                                Toast.makeText(context, "تم إيقاف الاتصال السحابي؛ سيبقى الوضع المحلي متاحاً.", Toast.LENGTH_SHORT).show()
+                            })
+                            DropdownMenuItem(text = { Text("إعادة الاتصال السحابي") }, onClick = {
+                                val restored = vm.reconnectCloud(); showMainMenu = false
+                                Toast.makeText(context, if (restored) "تم تفعيل الاتصال؛ سيُستخدم عند إرسال الرسالة التالية." else "أدخل عنوان الخادم أولاً من الأدوات.", Toast.LENGTH_SHORT).show()
+                            })
+                            DropdownMenuItem(text = { Text("الغرفة الافتراضية") }, onClick = {
+                                showRoom = true; showGemi = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("GEMI · مهندس المشروع") }, onClick = {
+                                showGemi = true; showRoom = false; showMainMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("المظهر والتفاعلات") }, onClick = {
+                                showMainMenu = false; showAppearance = true
+                            })
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(24.dp)).padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            if (showRobotWindow) Column(
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                CasperBotFace(state.mood, state.expression, state.speaking, state.avatarPath)
-                Text("أنا كاسبر", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("لدي رأيي الخاص… ولن أوافقك دائماً", color = Color.LightGray, fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("الحالة: ${state.mood}", color = Cyan, fontSize = 12.sp)
+                if (botBubble.isNotBlank()) {
+                    Surface(color = Color(0xFF263B50), shape = RoundedCornerShape(14.dp)) {
+                        Text(botBubble, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().heightIn(min = 116.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.width(104.dp), verticalArrangement = Arrangement.spacedBy(2.dp), horizontalAlignment = Alignment.Start) {
+                    TextButton(onClick = { showAppearance = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("👻 المظهر", color = Cyan, fontSize = 12.sp) }
+                    TextButton(onClick = { showReactions = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("🎁 التفاعلات", color = Cyan, fontSize = 12.sp) }
+                }
+                CasperBotFace(demoMood, demoExpression, state.speaking, if (currentAppearance == "uploaded") state.avatarPath else null, avatarEffect, currentAppearance, Modifier.weight(1f)) { x, y ->
+                    val now = System.currentTimeMillis()
+                    lastActivityAt = now
+                    selfChosenLook = null
+                    pokeCount = if (now - lastPokeAt < 2200L) pokeCount + 1 else 1
+                    lastPokeAt = now
+                    val place = when {
+                        y < 0.34f -> "الرأس"
+                        x < 0.24f || x > 0.76f -> "الجانب"
+                        y < 0.72f -> "الوجه"
+                        else -> "الجسم"
+                    }
+                    val reaction = when {
+                        pokeCount >= 5 -> Triple("😵", "dizzy", "كفى! لقد جعلتني أدوخ من كثرة الوخز 😂")
+                        pokeCount >= 3 -> Triple("😠", "angry", "آه! ثلاث وخزات متتالية؟ أنا منزعج الآن!")
+                        pokeCount == 2 -> Triple("😒", "annoyed", "وخزة ثانية؟ بدأت أشك أنك تفعلها عمداً!")
+                        place == "الرأس" -> Triple("😳", "surprised", "ماذا؟ لمست رأسي فجأة!")
+                        place == "الوجه" -> Triple("😊", "happy", "هاها! انتبه، هذا وجهي!")
+                        place == "الجانب" -> Triple("😂", "tickled", "هههه! هذا المكان يدغدغني!")
+                        else -> Triple("🤖", "curious", "نعم؟ هل تناديني؟")
+                    }
+                    demoMood = if (pokeCount >= 3) "منزعج" else if (pokeCount == 1) "متفاجئ" else "مرح"
+                    demoExpression = reaction.second
+                    avatarEffect = reaction.first
+                    if (appearanceMode == "auto") {
+                        currentAppearance = when (place) {
+                            "الرأس" -> "sunny"
+                            "الجانب" -> "flower"
+                            "الوجه" -> "mint"
+                            else -> "blue"
+                        }
+                    }
+                    botBubble = reaction.third
+                }
+                IconButton(onClick = {
+                    val latestReply = state.messages.lastOrNull { !it.fromUser }
+                    if (latestReply != null && !vm.speak(latestReply.text)) {
+                        Toast.makeText(context, "محرك النطق العربي غير جاهز أو غير متوفر.", Toast.LENGTH_SHORT).show()
+                    }
+                }, enabled = state.messages.any { !it.fromUser }, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Default.VolumeUp, contentDescription = "تشغيل صوت آخر رد", tint = Cyan)
+                }
+                }
             }
-            Spacer(Modifier.height(12.dp))
-            if (showDreams) {
+            Spacer(Modifier.height(3.dp))
+            if (showGemi) {
+                CasperGemiWorkbench(
+                    onAsk = { prompt, mode -> showGemi = false; vm.sendToChatGPT(prompt, mode) },
+                    initialCrashLog = vm.readErrorLog(),
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (showRoom) {
+                CasperVirtualRoom(
+                    mood = demoMood,
+                    expression = demoExpression,
+                    speaking = state.speaking,
+                    avatarPath = if (currentAppearance == "uploaded") state.avatarPath else null,
+                    onOpenChat = { showRoom = false },
+                    onOpenGemi = { showRoom = false; showGemi = true },
+                    onOpenTools = { showRoom = false; showTools = true },
+                    onOpenGames = { showRoom = false; showGames = true },
+                    onOpenSettings = { showRoom = false; showTools = true }
+                )
+            } else if (showToolHub) {
+
+                CasperToolHub(Modifier.weight(1f), onBack = { showToolHub = false })
+            } else if (showDreams) {
                 CasperDreams(Modifier.weight(1f))
             } else if (showTools) {
                 CasperTools(
@@ -132,6 +513,7 @@ fun CasperApp(vm: CasperViewModel) {
                     deviceId = vm.deviceBindingId,
                     serverUrl = vm.serverUrl,
                     appToken = vm.appToken,
+                    connectionProvider = state.connectionProvider,
                     personality = state.personality,
                     screenText = state.screenText,
                     onInputChange = { input = it },
@@ -194,23 +576,127 @@ fun CasperApp(vm: CasperViewModel) {
                     if (state.busy) item { Text("كاسبر يفكر…", color = Cyan, modifier = Modifier.padding(8.dp)) }
                 }
             }
-            if (!showDreams) Row(
-                Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BasicTextField(
-                    value = input, onValueChange = { input = it },
-                    modifier = Modifier.weight(1f).padding(10.dp),
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
-                    decorationBox = { inner -> if (input.isEmpty()) Text("اكتب لكاسبر…", color = Color.Gray); inner() }
-                )
-                IconButton(onClick = { vm.send(input); input = "" }, enabled = !state.busy) {
-                    Icon(Icons.Default.Send, contentDescription = "إرسال", tint = Cyan)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = autoSpeak, onCheckedChange = {
+                    autoSpeak = it
+                    voicePrefs.edit().putBoolean("auto_speak", it).apply()
+                })
+                Text("رد صوتي تلقائي", color = Color.LightGray, fontSize = 12.sp)
+                if (voiceStatus.isNotBlank()) {
+                    Text(voiceStatus, color = Cyan, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = vm::clear) { Icon(Icons.Default.Refresh, null); Text("محادثة جديدة") }
                 Text("مالك التطبيق: رضوان علي زروقي", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
+            }
+            Spacer(Modifier.height(2.dp))
+            if (!showDreams) Column(
+                Modifier.fillMaxWidth()
+                    .background(Panel, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicTextField(
+                        value = input,
+                        onValueChange = { input = it; lastActivityAt = System.currentTimeMillis(); selfChosenLook = null },
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp),
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
+                        decorationBox = { inner ->
+                            if (input.isEmpty()) Text("اكتب لكاسبر…", color = Color.Gray)
+                            inner()
+                        }
+                    )
+                    IconButton(
+                        onClick = { attachmentPicker.launch(arrayOf(
+                            "image/*", "video/*", "application/pdf",
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            "text/*", "application/json", "application/xml"
+                        )) },
+                        enabled = !state.busy,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Default.AttachFile, contentDescription = "إرفاق صورة أو فيديو أو مستند أو ملف", tint = Cyan)
+                    }
+                    IconButton(
+                        onClick = {
+                            if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                try {
+                                    speechLauncher.launch(
+                                        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                                            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                                    )
+                                } catch (_: ActivityNotFoundException) {
+                                    voiceStatus = "لا تتوفر خدمة التعرف على الكلام في هذا الجهاز."
+                                }
+                            } else {
+                                microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        enabled = !state.busy,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Default.Mic, contentDescription = "تحدث إلى كاسبر", tint = Cyan)
+                    }
+                    IconButton(
+                        onClick = {
+                            lastActivityAt = System.currentTimeMillis()
+                            selfChosenLook = null
+                            val requestedStyle = requestedCasperAppearance(input, currentAppearance)
+                            if (requestedStyle != null) {
+                                currentAppearance = requestedStyle
+                                selectedAppearance = requestedStyle
+                                appearanceMode = "ask"
+                                appearancePrefs.edit().putString("style", requestedStyle).putString("mode", "ask").apply()
+                                botBubble = "كما طلبت! غيّرت مظهري. 👻"
+                            } else {
+                                vm.send(input, if (directChatGPT) "chatgpt" else "casper")
+                            }
+                            input = ""
+                            voiceStatus = ""
+                        },
+                        enabled = !state.busy && input.isNotBlank(),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Default.ArrowUpward, contentDescription = "إرسال", tint = Cyan)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 1.dp),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { directChatGPT = false },
+                        enabled = !state.busy,
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            "CAS",
+                            color = if (!directChatGPT) Cyan else Color.LightGray,
+                            fontSize = 11.sp,
+                            fontWeight = if (!directChatGPT) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
+                    TextButton(
+                        onClick = { directChatGPT = true },
+                        enabled = !state.busy,
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            "GPT",
+                            color = if (directChatGPT) Cyan else Color.LightGray,
+                            fontSize = 11.sp,
+                            fontWeight = if (directChatGPT) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
+                }
             }
         }
     }
@@ -223,6 +709,7 @@ private fun CasperTools(
     deviceId: String,
     serverUrl: String,
     appToken: String,
+    connectionProvider: String,
     personality: String,
     screenText: String,
     hasAppPin: Boolean,
@@ -235,7 +722,7 @@ private fun CasperTools(
     onGenerateImage: (String) -> Unit,
     onTranslate: (String) -> Unit,
     onSendMode: (String, String) -> Unit,
-    onSaveConnection: (String, String) -> Boolean,
+    onSaveConnection: (String, String, String) -> Boolean,
     onPersonalityChange: (String) -> Unit,
     onSetAvatar: (Uri) -> Boolean,
     onClearAvatar: () -> Unit,
@@ -266,6 +753,7 @@ private fun CasperTools(
     }
     var editedServerUrl by remember { mutableStateOf(serverUrl) }
     var editedAppToken by remember { mutableStateOf(appToken) }
+    var editedProvider by remember { mutableStateOf(connectionProvider) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onAnalyzeImage(uri, query)
     }
@@ -783,6 +1271,13 @@ private fun CasperTools(
             clipboard.setPrimaryClip(ClipData.newPlainText("Casper device ID", deviceId))
             status = "نُسخ رمز الجهاز. أضفه في Render باسم APP_ALLOWED_DEVICE_ID."
         }) { Text("نسخ رمز الربط") }
+        Text("شو شو · اختيار الاتصال الذكي", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("اختر مزود الرد مع الاحتفاظ بعنوان خادم CASPER ورمز الربط الحاليين.", color = Color.LightGray, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = editedProvider == "casper", onClick = { editedProvider = "casper" }, label = { Text("CASPER") })
+            FilterChip(selected = editedProvider == "chatgpt", onClick = { editedProvider = "chatgpt" }, label = { Text("ChatGPT") })
+        }
+        Text(if (editedProvider == "chatgpt") "يتطلب إعداد OPENAI_API_KEY على الخادم؛ لا تضع المفتاح داخل التطبيق." else "يستخدم مزود CASPER الحالي وإعداداته دون حذفها.", color = Cyan, fontSize = 12.sp)
         OutlinedTextField(
             value = editedServerUrl,
             onValueChange = { editedServerUrl = it },
@@ -801,8 +1296,8 @@ private fun CasperTools(
             modifier = Modifier.fillMaxWidth()
         )
         Button(onClick = {
-            status = if (onSaveConnection(editedServerUrl, editedAppToken)) {
-                "حُفظت إعدادات الخادم على هذا الهاتف."
+            status = if (onSaveConnection(editedServerUrl, editedAppToken, editedProvider)) {
+                "حُفظ اختيار الاتصال الجديد مع الاحتفاظ بإعدادات الخادم."
             } else {
                 "رابط الخادم غير صالح؛ استخدم عنواناً يبدأ بـ https://."
             }
@@ -1128,6 +1623,26 @@ private fun chooseComputerMove(board: List<Char?>): Int? {
 }
 
 @Composable
+private fun CasperToolHub(modifier: Modifier = Modifier, onBack: () -> Unit) {
+    Column(modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("دمج الأدوات", color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onBack) { Text("عودة للمحادثة", color = Color.LightGray) }
+        }
+        Text("مساحة مستقلة لتجميع أدوات CASPER التي سنصممها لاحقاً، دون خلطها بمحرك المحادثة.", color = Color.White, fontSize = 14.sp)
+        listOf("الأدوات المحلية" to "أدوات تعمل على الهاتف دون اتصال.", "أدوات الإنترنت" to "أدوات بحث وجلب معلومات عند توفر الاتصال.", "الأدوات المخصصة" to "إضافات مستقلة يمكن ربطها لاحقاً بواجهة موحدة.").forEach { (title, detail) ->
+            Surface(color = Color(0xFF26364B), shape = RoundedCornerShape(13.dp)) {
+                Column(Modifier.fillMaxWidth().padding(11.dp)) {
+                    Text(title, color = Cyan, fontWeight = FontWeight.Bold)
+                    Text(detail, color = Color.LightGray, fontSize = 12.sp)
+                }
+            }
+        }
+        Text("حالة الدمج: مساحة تأسيسية؛ لم تُربط إضافات خارجية بعد.", color = Color.Gray, fontSize = 11.sp)
+    }
+}
+
+@Composable
 private fun CasperDreams(modifier: Modifier = Modifier) {
     val dreams = listOf(
         "أن أكون نافذة لا قفصاً" to "أساعدك على رؤية احتمالات جديدة، من دون أن أفكر بدلاً منك أو أقرر عنك.",
@@ -1157,56 +1672,125 @@ private fun CasperDreams(modifier: Modifier = Modifier) {
     }
 }
 
+private data class RobotMessageReaction(
+    val mood: String,
+    val expression: String,
+    val emoji: String,
+    val appearance: String,
+    val prefix: String
+)
+
+private fun robotReactionForMessage(
+    text: String,
+    fromUser: Boolean,
+    modelMood: String
+): RobotMessageReaction {
+    val value = text.lowercase(Locale("ar")).replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    val mood = modelMood.lowercase(Locale("ar"))
+    val isThanks = listOf("شكرا", "شكراً", "ممتن", "بارك الله").any { value.contains(it) }
+    val isHappy = listOf("سعيد", "فرح", "نجاح", "نجحت", "ممتاز", "رائع", "احب", "أحب", "مبروك").any(value::contains)
+    val isSad = listOf("حزين", "حزنت", "خذلان", "فقدت", "وحيد", "متألم", "ابكي", "أبكي", "تعبت", "يؤلمني").any(value::contains)
+    val isAngry = listOf("غاضب", "غضب", "ظلم", "قهر", "مستاء", "كره", "يستفز", "مشكلة", "فشل").any(value::contains)
+    val isQuestion = listOf("؟", "كيف", "لماذا", "اشرح", "ما هو", "ماهي", "هل", "ما الفرق").any(value::contains)
+
+    val reaction = when {
+        isThanks || isHappy || mood.contains("فرح") || mood.contains("متفاعل") ->
+            RobotMessageReaction("فرح", "happy", "😊", "sunny", if (fromUser) "أسعدني كلامك!" else "يسعدني أنني أفدتك.")
+        isSad || mood.contains("حزن") ->
+            RobotMessageReaction("متعاطف", "sad", "😟", "moon", if (fromUser) "أشعر أن في كلامك شيئاً يؤلمك، أنا أصغي إليك." else "أردت أن أجيبك بتفهّم.")
+        isAngry || mood.contains("قلق") ->
+            RobotMessageReaction("متفهم", "concerned", "😔", "mint", if (fromUser) "يبدو أنك منزعج؛ دعنا نفهم الأمر بهدوء." else "حاولت أن أتعامل مع الأمر بهدوء.")
+        isQuestion || mood.contains("متأمل") || mood.contains("فضول") ->
+            RobotMessageReaction("متأمل", "thinking", "🤔", "night", if (fromUser) "دعني أفكر في سؤالك." else "هذه خلاصة ما توصلت إليه.")
+        else ->
+            RobotMessageReaction("فضولي", "curious", "👀", "ghost", if (fromUser) "أتابع كلامك باهتمام." else "أنا معك، لنكمل الحديث.")
+    }
+    return reaction
+}
+
 @Composable
-private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?) {
+fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?, effect: String, appearance: String, modifier: Modifier = Modifier, onPoke: (Float, Float) -> Unit) {
     val speakingTransition = rememberInfiniteTransition(label = "speaking")
-    val mouthHeight by speakingTransition.animateFloat(
-        initialValue = 6f,
-        targetValue = if (speaking) 14f else 8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(220, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "mouth"
-    )
-    val eyeScale by animateFloatAsState(
-        targetValue = if (expression == "thinking") 0.72f else 1f,
-        animationSpec = tween(260),
-        label = "eyes"
-    )
-    Box(Modifier.size(174.dp).background(Color(0xFF101722), RoundedCornerShape(42.dp)), contentAlignment = Alignment.Center) {
-        avatarPath?.let { path ->
-            AsyncImage(
-                model = File(path),
-                contentDescription = "الصورة الشخصية المتحركة لكاسبر",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-            )
-        } ?: Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Eye(expression, eyeScale)
-                Eye(expression, eyeScale)
+    val mouthHeight by speakingTransition.animateFloat(initialValue = 5f, targetValue = if (speaking) 13f else 7f,
+        animationSpec = infiniteRepeatable(tween(220, easing = LinearEasing), repeatMode = RepeatMode.Reverse), label = "mouth")
+    val eyeScale by animateFloatAsState(targetValue = when (expression) { "thinking", "dizzy" -> 0.72f; "surprised" -> 1.16f; else -> 1f },
+        animationSpec = tween(260), label = "eyes")
+    val reactionRotation by animateFloatAsState(targetValue = when (effect) { "🔨", "💥" -> -9f; "😂", "😠", "😵" -> 7f; else -> 0f },
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow), label = "reaction-rotation")
+    val bob by speakingTransition.animateFloat(initialValue = -2.5f, targetValue = 2.5f,
+        animationSpec = infiniteRepeatable(tween(if (speaking) 180 else 850, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse), label = "idle-bob")
+    val idleTilt by speakingTransition.animateFloat(initialValue = -1.8f, targetValue = 1.8f,
+        animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse), label = "idle-tilt")
+    val blinkScale by speakingTransition.animateFloat(initialValue = 1f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(keyframes { durationMillis = 4200; 1f at 0; 1f at 3850; 0.12f at 3910; 1f at 3990; 1f at 4200 }),
+        label = "blink")
+    val shell = when (appearance) {
+        "blue" -> Color(0xFFBDEBFF); "mint" -> Color(0xFFC8F4E5); "flower" -> Color(0xFFFFD9EA)
+        "candy" -> Color(0xFFEAD7FF); "gold", "sunny" -> Color(0xFFFFE7B2); "night", "moon" -> Color(0xFFDCD8FF)
+        "comic" -> Color(0xFFFFD9C2); else -> Color(0xFFEAF8FF)
+    }
+    Box(modifier.offset(y = bob.dp).graphicsLayer { rotationZ = reactionRotation + idleTilt }.size(width = 108.dp, height = 140.dp)
+        .pointerInput(Unit) { detectTapGestures { tap ->
+            onPoke(tap.x / size.width.coerceAtLeast(1).toFloat(), tap.y / size.height.coerceAtLeast(1).toFloat())
+        } }, contentAlignment = Alignment.Center) {
+        if (avatarPath != null) {
+            AsyncImage(model = File(avatarPath), contentDescription = "الصورة الشخصية لكاسبر",
+                modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Box(Modifier.size(width = 80.dp, height = 70.dp).background(shell, RoundedCornerShape(30.dp)), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Eye(expression, eyeScale, blinkScale); Eye(expression, eyeScale, blinkScale) }
+                        Spacer(Modifier.height(5.dp))
+                        Box(Modifier.width(if (expression == "happy") 34.dp else 24.dp).height(mouthHeight.dp)
+                            .background(Color(0xFF1689B8), RoundedCornerShape(50)))
+                    }
+                    if (appearance in listOf("flower", "candy", "gold", "sunny", "night", "moon", "comic")) {
+                        Text(when (appearance) { "flower" -> "🌸"; "candy" -> "🍬"; "gold", "sunny" -> "⭐"; "night", "moon" -> "🌙"; else -> "✨" },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(3.dp), fontSize = 15.sp)
+                    }
+                }
+                Spacer(Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(Modifier.width(11.dp).height(29.dp).background(shell, RoundedCornerShape(12.dp)))
+                    Box(Modifier.width(54.dp).height(35.dp).background(shell, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                        Text("✦", color = Color(0xFF1689B8), fontSize = 18.sp)
+                    }
+                    Box(Modifier.width(11.dp).height(29.dp).background(shell, RoundedCornerShape(12.dp)))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.width(15.dp).height(16.dp).background(shell, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)))
+                    Box(Modifier.width(17.dp).height(20.dp).background(shell, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)))
+                }
             }
-            Spacer(Modifier.height(18.dp))
-            Text("✦", color = Cyan, fontSize = 16.sp)
         }
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = if (avatarPath == null) 32.dp else 18.dp)
-                .width(if (expression == "happy") 46.dp else 34.dp)
-                .height(mouthHeight.dp)
-                .background(Cyan.copy(alpha = 0.82f), RoundedCornerShape(50))
-        )
+        if (effect.isNotBlank()) Text(effect, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp), fontSize = 27.sp)
     }
 }
+private fun requestedCasperAppearance(text: String, current: String): String? {
+    val normalized = text.trim().lowercase(Locale.ROOT)
+    val changeWords = listOf("غير شكلك", "غيّر شكلك", "بدل شكلك", "بدّل شكلك", "غير مظهرك", "غيّر مظهرك", "غير المظهر", "غيّر المظهر", "اجعل شكلك", "أريدك بشكل", "تحول إلى", "تحوّل إلى", "change your look", "change appearance")
+    if (changeWords.none { normalized.contains(it) }) return null
+    return when {
+        normalized.contains("أزرق") || normalized.contains("ازرق") || normalized.contains("blue") -> "blue"
+        normalized.contains("نعناع") || normalized.contains("أخضر") || normalized.contains("اخضر") || normalized.contains("mint") -> "mint"
+        normalized.contains("زهرة") || normalized.contains("وردي") || normalized.contains("pink") -> "flower"
+        normalized.contains("حلوى") || normalized.contains("حلو") || normalized.contains("candy") -> "candy"
+        normalized.contains("ذهبي") || normalized.contains("gold") -> "gold"
+        normalized.contains("ليلي") || normalized.contains("بنفسجي") || normalized.contains("night") -> "night"
+        normalized.contains("كرتوني") || normalized.contains("comic") -> "comic"
+        normalized.contains("أبيض") || normalized.contains("ابيض") || normalized.contains("شبح") || normalized.contains("ghost") -> "ghost"
+        else -> listOf("ghost", "blue", "mint", "flower", "candy", "gold", "night", "comic")[(listOf("ghost", "blue", "mint", "flower", "candy", "gold", "night", "comic").indexOf(current).coerceAtLeast(0) + 1) % 8]
+    }
+}
+
 @Composable
-private fun Eye(expression: String, scale: Float) {
+private fun Eye(expression: String, scale: Float, blink: Float = 1f) {
     Box(
         Modifier.size(
             width = (42 * scale).dp,
             height = (54 * scale).dp
-        ).background(Color(0xFFB9F3FF), RoundedCornerShape(50)),
+        ).graphicsLayer { scaleY = blink }.background(Color(0xFFB9F3FF), RoundedCornerShape(50)),
         contentAlignment = Alignment.Center
     ) {
         Box(Modifier.size(25.dp).background(Color(0xFF087BAF), RoundedCornerShape(50)), contentAlignment = Alignment.TopEnd) {
