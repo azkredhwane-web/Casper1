@@ -393,7 +393,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         val normalizedUrl = serverUrl.trim().trimEnd('/') + "/"
         val uri = Uri.parse(normalizedUrl)
         if (uri.host.isNullOrBlank() || uri.scheme !in setOf("https", "http")) return false
-        if (provider !in setOf("casper", "chatgpt")) return false
+        if (provider !in setOf("casper", "chatgpt", "openai", "claude")) return false
         connectionPrefs.edit()
             .putString("server_url", normalizedUrl)
             .putString("app_token", appToken.trim())
@@ -601,7 +601,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private fun createRepository(provider: String = connectionProvider) = ChatRepository(
         // Explicit GPT turns must always use the configured cloud endpoint,
         // even when the general CASPER local/cloud switch is disabled.
-        baseUrl = if (cloudEnabled || provider == "chatgpt") serverUrl else "",
+        baseUrl = if (cloudEnabled || provider in setOf("chatgpt", "openai", "claude")) serverUrl else "",
         appToken = appToken,
         deviceId = deviceBindingId,
         provider = provider,
