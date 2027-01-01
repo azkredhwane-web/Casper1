@@ -1,6 +1,7 @@
 package com.casper.app.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 
 @Serializable
 data class ChatRequest(
@@ -30,9 +31,16 @@ data class TranslationRequest(val text: String)
 @Serializable
 data class TranslationResponse(val text: String)
 @Serializable
+data class HealthResponse(
+    val status: String,
+    @SerialName("cloud_configured") val cloudConfigured: Boolean,
+    @SerialName("device_bound") val deviceBound: Boolean
+)
+@Serializable
 data class GitHubAsset(
     val name: String,
-    val browser_download_url: String
+    val browser_download_url: String,
+    val size: Long = 0
 )
 @Serializable
 data class GitHubRelease(

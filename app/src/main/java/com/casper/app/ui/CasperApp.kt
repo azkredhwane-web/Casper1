@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.location.LocationManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.provider.CalendarContract
 import android.speech.RecognizerIntent
@@ -18,35 +19,57 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.saveable.rememberSaveable
 import coil.compose.AsyncImage
 import com.casper.app.data.ChatMessage
+import com.casper.app.data.ProviderConnectionSummary
 import com.casper.app.service.CasperOverlayService
 import java.io.File
 import java.time.LocalDateTime
@@ -57,6 +80,23 @@ import kotlinx.coroutines.delay
 private val Navy = Color(0xFF101827)
 private val Panel = Color(0xFF1D2A3D)
 private val Cyan = Color(0xFF53D7F5)
+private val ChatBlue = Color(0xFF0878D1)
+private val AssistantBubble = Color(0xFF101F3B)
+
+private fun mediaReadPermissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO,
+        Manifest.permission.READ_MEDIA_AUDIO,
+        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+    )
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO,
+        Manifest.permission.READ_MEDIA_AUDIO
+    )
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
 
 @Composable
 fun CasperApp(vm: CasperViewModel) {
@@ -67,64 +107,90 @@ fun CasperApp(vm: CasperViewModel) {
     var showTools by remember { mutableStateOf(false) }
     var showGames by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
+    var showRobotWindow by rememberSaveable { mutableStateOf(true) }
+
+    fun selectScreen(screen: String) {
+        val selectedScreen = when {
+            screen == "dreams" && showDreams -> "chat"
+            screen == "tools" && showTools -> "chat"
+            screen == "games" && showGames -> "chat"
+            screen == "templates" && showTemplates -> "chat"
+            else -> screen
+        }
+        showDreams = selectedScreen == "dreams"
+        showTools = selectedScreen == "tools"
+        showGames = selectedScreen == "games"
+        showTemplates = selectedScreen == "templates"
+    }
+
     Surface(Modifier.fillMaxSize(), color = Navy) {
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                Modifier.fillMaxWidth()
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF071A3C), Color(0xFF10264A))))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("CASPER", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        showDreams = !showDreams
-                        showTools = false
-                        showGames = false
-                        showTemplates = false
-                    }) {
-                        Text(if (showDreams) "المحادثة" else "أحلامي", color = Cyan)
+                CasperMiniAvatar(state.avatarPath, Modifier.size(44.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("CASPER", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("●", color = if (state.busy) Color(0xFFFFC857) else Color(0xFF35E28B), fontSize = 10.sp)
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            if (state.busy) "يفكر الآن" else "متصل · ${state.mode}",
+                            color = Cyan,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    TextButton(onClick = {
-                        showTools = !showTools
-                        showDreams = false
-                        showGames = false
-                        showTemplates = false
-                    }) {
-                        Text(if (showTools) "المحادثة" else "أدوات", color = Cyan)
-                    }
-                    TextButton(onClick = {
-                        showGames = !showGames
-                        showDreams = false
-                        showTools = false
-                        showTemplates = false
-                    }) {
-                        Text(if (showGames) "المحادثة" else "ألعاب", color = Cyan)
-                    }
-                    TextButton(onClick = {
-                        showTemplates = !showTemplates
-                        showDreams = false
-                        showTools = false
-                        showGames = false
-                    }) {
-                        Text(if (showTemplates) "المحادثة" else "قوالب", color = Cyan)
-                    }
-                    AssistChip(onClick = {}, label = { Text(state.mode) })
+                }
+                IconButton(
+                    onClick = { showRobotWindow = !showRobotWindow },
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Icon(
+                        if (showRobotWindow) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = if (showRobotWindow) "إخفاء نافذة الروبوت" else "إظهار نافذة الروبوت",
+                        tint = Cyan
+                    )
+                }
+                IconButton(
+                    onClick = vm::clear,
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "بدء محادثة جديدة",
+                        tint = Color(0xFF9CB9E8)
+                    )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Panel, Color(0xFF182235))), RoundedCornerShape(24.dp)).padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            AnimatedVisibility(
+                visible = showRobotWindow,
+                enter = fadeIn(),
+                exit = fadeOut()
             ) {
-                CasperBotFace(state.mood, state.expression, state.speaking, state.avatarPath)
-                Text("أنا كاسبر", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("لدي رأيي الخاص… ولن أوافقك دائماً", color = Color.LightGray, fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("الحالة: ${state.mood}", color = Cyan, fontSize = 12.sp)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .animateContentSize()
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF10264A), Color(0xFF101827))))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CasperBotFace(state.mood, state.expression, state.speaking, state.avatarPath, size = 76.dp)
+                    Column {
+                        Text("أنا كاسبر", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("لدي رأيي الخاص… ولن أوافقك دائماً", color = Color.LightGray, fontSize = 12.sp)
+                        Text("الحالة: ${state.mood}", color = Cyan, fontSize = 11.sp)
+                    }
+                }
             }
-            Spacer(Modifier.height(12.dp))
             if (showDreams) {
-                CasperDreams(Modifier.weight(1f))
+                CasperDreams(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 10.dp))
             } else if (showTools) {
                 CasperTools(
                     query = input,
@@ -132,6 +198,9 @@ fun CasperApp(vm: CasperViewModel) {
                     deviceId = vm.deviceBindingId,
                     serverUrl = vm.serverUrl,
                     appToken = vm.appToken,
+                    providerConnections = vm.providerConnectionSummaries(),
+                    installedApps = state.installedApps,
+                    activeProvider = state.activeProvider,
                     personality = state.personality,
                     screenText = state.screenText,
                     onInputChange = { input = it },
@@ -150,6 +219,12 @@ fun CasperApp(vm: CasperViewModel) {
                     onTranslate = { text -> vm.translateText(text) {} },
                     onSendMode = vm::sendInMode,
                     onSaveConnection = vm::saveConnectionSettings,
+                    onSaveProviderConnection = vm::saveProviderConnection,
+                    onClearProviderApiKey = vm::clearProviderApiKey,
+                    onCheckProviderConnection = vm::checkProviderConnection,
+                    onSelectProvider = vm::setActiveProvider,
+                    onScanInstalledApps = vm::scanInstalledApps,
+                    onOpenInstalledApp = vm::openInstalledApp,
                     onPersonalityChange = vm::setPersonality,
                     onSetAvatar = vm::setAvatar,
                     onClearAvatar = vm::clearAvatar,
@@ -161,15 +236,16 @@ fun CasperApp(vm: CasperViewModel) {
                     onSetAppPin = vm::setAppPin,
                     onClearAppPin = vm::clearAppPin,
                     onSearchFiles = vm::searchPhoneMedia,
+                    onCheckConnection = vm::checkConnection,
                     onCheckUpdate = vm::checkForUpdate,
                     onInstallUpdate = vm::installUpdate,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 10.dp)
                 )
             } else if (showGames) {
-                CasperGames(Modifier.weight(1f))
+                CasperGames(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 10.dp))
             } else if (showTemplates) {
                 CasperTemplates(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 10.dp),
                     miniApps = state.miniApps,
                     onCreateMiniApp = vm::createMiniApp,
                     onDeleteMiniApp = vm::deleteMiniApp,
@@ -179,9 +255,13 @@ fun CasperApp(vm: CasperViewModel) {
                     }
                 )
             } else {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = false, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    reverseLayout = false,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     items(state.messages, key = { it.id }) {
-                        MessageBubble(it) {
+                        MessageBubble(it, state.avatarPath) {
                             if (!vm.speak(it.text)) {
                                 Toast.makeText(
                                     context,
@@ -194,8 +274,52 @@ fun CasperApp(vm: CasperViewModel) {
                     if (state.busy) item { Text("كاسبر يفكر…", color = Cyan, modifier = Modifier.padding(8.dp)) }
                 }
             }
+            if (!showTools && !showDreams && !showGames && !showTemplates) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(
+                        "casper" to "CASPER",
+                        "chatgpt" to "ChatGPT",
+                        "openai" to "OpenAI",
+                        "claude" to "Claude"
+                    ).forEach { (providerId, label) ->
+                        FilterChip(
+                            selected = state.activeProvider == providerId,
+                            onClick = { vm.setActiveProvider(providerId) },
+                            enabled = !state.busy,
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        Triple("شجعني", Icons.Default.FavoriteBorder, "شجعني بكلمات إيجابية وعملية تناسب يومي."),
+                        Triple("جدولة يومي", Icons.Default.CalendarMonth, "ساعدني في إعداد جدول يومي متوازن."),
+                        Triple("كتابة أفكار", Icons.Default.Lightbulb, "ساعدني على توليد أفكار جديدة حول ما يشغلني."),
+                        Triple("تنظيم المهام", Icons.Default.AutoAwesome, "ساعدني على ترتيب مهامي حسب الأولوية.")
+                    ).forEach { (label, icon, prompt) ->
+                        SuggestionChip(
+                            onClick = { vm.send(prompt) },
+                            label = { Text(label, maxLines = 1) },
+                            icon = { Icon(icon, contentDescription = null, tint = Cyan) },
+                            enabled = !state.busy
+                        )
+                    }
+                }
+            }
             if (!showDreams) Row(
-                Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF10264A), Panel)), RoundedCornerShape(28.dp))
+                    .border(1.dp, Color(0xFF31588A), RoundedCornerShape(28.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BasicTextField(
@@ -204,13 +328,62 @@ fun CasperApp(vm: CasperViewModel) {
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
                     decorationBox = { inner -> if (input.isEmpty()) Text("اكتب لكاسبر…", color = Color.Gray); inner() }
                 )
-                IconButton(onClick = { vm.send(input); input = "" }, enabled = !state.busy) {
-                    Icon(Icons.Default.Send, contentDescription = "إرسال", tint = Cyan)
+                IconButton(
+                    onClick = {
+                        vm.send(input)
+                        input = ""
+                    },
+                    enabled = !state.busy && input.isNotBlank()
+                ) {
+                    Icon(Icons.Default.Send, contentDescription = "إرسال", tint = Color.White)
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = vm::clear) { Icon(Icons.Default.Refresh, null); Text("محادثة جديدة") }
-                Text("مالك التطبيق: رضوان علي زروقي", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
+            NavigationBar(
+                containerColor = Color(0xFF07142F),
+                contentColor = Color(0xFF8CA6D1),
+                tonalElevation = 0.dp
+            ) {
+                NavigationBarItem(
+                    selected = !showDreams && !showTools && !showGames && !showTemplates,
+                    onClick = { selectScreen("chat") },
+                    icon = { Icon(Icons.Default.ChatBubbleOutline, contentDescription = null) },
+                    label = { Text("المحادثة", maxLines = 1) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Cyan,
+                        selectedTextColor = Cyan,
+                        indicatorColor = Color(0xFF10264A),
+                        unselectedIconColor = Color(0xFF8CA6D1),
+                        unselectedTextColor = Color(0xFF8CA6D1)
+                    )
+                )
+                NavigationBarItem(
+                    selected = showTools,
+                    onClick = { selectScreen("tools") },
+                    icon = { Icon(Icons.Default.Build, contentDescription = null) },
+                    label = { Text("الأدوات", maxLines = 1) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF10264A))
+                )
+                NavigationBarItem(
+                    selected = showDreams,
+                    onClick = { selectScreen("dreams") },
+                    icon = { Icon(Icons.Default.AutoStories, contentDescription = null) },
+                    label = { Text("أحلامي", maxLines = 1) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF10264A))
+                )
+                NavigationBarItem(
+                    selected = showGames,
+                    onClick = { selectScreen("games") },
+                    icon = { Icon(Icons.Default.SportsEsports, contentDescription = null) },
+                    label = { Text("الألعاب", maxLines = 1) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF10264A))
+                )
+                NavigationBarItem(
+                    selected = showTemplates,
+                    onClick = { selectScreen("templates") },
+                    icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+                    label = { Text("القوالب", maxLines = 1) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF10264A))
+                )
             }
         }
     }
@@ -223,12 +396,16 @@ private fun CasperTools(
     deviceId: String,
     serverUrl: String,
     appToken: String,
+    providerConnections: List<ProviderConnectionSummary>,
+    installedApps: List<com.casper.app.data.InstalledAppSummary>,
+    activeProvider: String,
     personality: String,
     screenText: String,
     hasAppPin: Boolean,
     onSetAppPin: (String) -> Boolean,
     onClearAppPin: () -> Unit,
     onSearchFiles: (String) -> List<String>,
+    onCheckConnection: ((String) -> Unit) -> Unit,
     onInputChange: (String) -> Unit,
     onAnalyzeImage: (Uri, String) -> Unit,
     onAnalyzeBitmap: (Bitmap, String) -> Unit,
@@ -236,6 +413,12 @@ private fun CasperTools(
     onTranslate: (String) -> Unit,
     onSendMode: (String, String) -> Unit,
     onSaveConnection: (String, String) -> Boolean,
+    onSaveProviderConnection: (String, String, String, String) -> Boolean,
+    onClearProviderApiKey: (String) -> Unit,
+    onCheckProviderConnection: (String, (String) -> Unit) -> Unit,
+    onSelectProvider: (String) -> Unit,
+    onScanInstalledApps: () -> Unit,
+    onOpenInstalledApp: (String) -> Boolean,
     onPersonalityChange: (String) -> Unit,
     onSetAvatar: (Uri) -> Boolean,
     onClearAvatar: () -> Unit,
@@ -244,7 +427,7 @@ private fun CasperTools(
     voiceProfile: String,
     onSetVoiceProfile: (String) -> Unit,
     onCheckUpdate: ((String, Uri?) -> Unit) -> Unit,
-    onInstallUpdate: (Uri) -> Unit,
+    onInstallUpdate: (Uri) -> String,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -262,10 +445,15 @@ private fun CasperTools(
     val apkPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) onInstallUpdate(uri)
+        if (uri != null) status = onInstallUpdate(uri)
     }
     var editedServerUrl by remember { mutableStateOf(serverUrl) }
     var editedAppToken by remember { mutableStateOf(appToken) }
+    var editingProviderId by remember { mutableStateOf("chatgpt") }
+    var providerEndpoint by remember { mutableStateOf("") }
+    var providerModel by remember { mutableStateOf("") }
+    var providerApiKey by remember { mutableStateOf("") }
+    var installedAppFilter by remember { mutableStateOf("") }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onAnalyzeImage(uri, query)
     }
@@ -331,6 +519,13 @@ private fun CasperTools(
                 locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
                 locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
                 else -> null
+            }
+            LaunchedEffect(editingProviderId) {
+                providerConnections.firstOrNull { it.id == editingProviderId }?.let { config ->
+                    providerEndpoint = config.endpoint
+                    providerModel = config.model
+                    providerApiKey = ""
+                }
             }
             val location = provider?.let {
                 try {
@@ -650,7 +845,7 @@ private fun CasperTools(
             }
         }) { Text("البحث عن تحديث ذاتي") }
         pendingUpdateUri?.let { uri ->
-            Button(onClick = { onInstallUpdate(uri) }) {
+            Button(onClick = { status = onInstallUpdate(uri) }) {
                 Text("تثبيت التحديث")
             }
         }
@@ -676,13 +871,7 @@ private fun CasperTools(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
-                mediaPermission.launch(
-                    arrayOf(
-                        Manifest.permission.READ_MEDIA_IMAGES,
-                        Manifest.permission.READ_MEDIA_VIDEO,
-                        Manifest.permission.READ_MEDIA_AUDIO
-                    )
-                )
+                mediaPermission.launch(mediaReadPermissions())
             }) { Text("بحث في الوسائط") }
             OutlinedButton(onClick = {
                 try {
@@ -804,9 +993,180 @@ private fun CasperTools(
             status = if (onSaveConnection(editedServerUrl, editedAppToken)) {
                 "حُفظت إعدادات الخادم على هذا الهاتف."
             } else {
-                "رابط الخادم غير صالح؛ استخدم عنواناً يبدأ بـ https://."
+                "رابط الخادم غير صالح أو يحتاج هذا البناء إلى عنوان HTTPS."
             }
         }) { Text("حفظ إعدادات الخادم") }
+        OutlinedButton(onClick = {
+            status = "جارٍ فحص اتصال الخادم..."
+            onCheckConnection { result -> status = result }
+        }) { Text("فحص اتصال الخادم") }
+        Text("المزوّد المستخدم في المحادثة", color = Color.White, fontWeight = FontWeight.Bold)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            providerConnections.forEach { connection ->
+                FilterChip(
+                    selected = activeProvider == connection.id,
+                    onClick = { onSelectProvider(connection.id) },
+                    label = { Text(connection.label) }
+                )
+            }
+        }
+        if (providerConnections.firstOrNull { it.id == "casper" }?.hasApiKey == true) {
+            OutlinedButton(onClick = {
+                onClearProviderApiKey("casper")
+                editedAppToken = ""
+                status = "أُزيل رمز خادم CASPER."
+            }) { Text("مسح رمز CASPER") }
+        }
+        HorizontalDivider(color = Color.Gray)
+        Text("اتصالات المزوّدات المستقلة", color = Color.White, fontWeight = FontWeight.Bold)
+        Text(
+            "اختيار المزوّد من أسفل المحادثة يوجّه الطلب إليه. تُحفظ مفاتيح API مشفّرة على هذا الجهاز ولا تُضمّن في التطبيق.",
+            color = Color.LightGray,
+            fontSize = 12.sp
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            providerConnections.filter { it.id != "casper" }.forEach { connection ->
+                FilterChip(
+                    selected = editingProviderId == connection.id,
+                    onClick = { editingProviderId = connection.id },
+                    label = { Text(connection.label) }
+                )
+            }
+        }
+        val selectedConnection = providerConnections.firstOrNull { it.id == editingProviderId }
+        OutlinedTextField(
+            value = providerEndpoint,
+            onValueChange = { providerEndpoint = it },
+            label = { Text("عنوان API الآمن (HTTPS)") },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = providerModel,
+            onValueChange = { providerModel = it },
+            label = { Text("اسم النموذج") },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = providerApiKey,
+            onValueChange = { providerApiKey = it },
+            label = { Text("مفتاح API") },
+            placeholder = {
+                Text(if (selectedConnection?.hasApiKey == true) "محفوظ مشفّراً؛ فارغ للإبقاء عليه" else "أدخل المفتاح لهذا المزوّد")
+            },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                status = if (onSaveProviderConnection(
+                        editingProviderId,
+                        providerEndpoint,
+                        providerModel,
+                        providerApiKey
+                    )
+                ) {
+                    providerApiKey = ""
+                    "حُفظ إعداد ${selectedConnection?.label} بشكل مستقل."
+                } else {
+                    "تعذّر الحفظ: استخدم عنوان HTTPS صالحاً واسم نموذج."
+                }
+            }) { Text("حفظ اتصال ${selectedConnection?.label ?: ""}") }
+            if (selectedConnection?.hasApiKey == true) {
+                OutlinedButton(onClick = {
+                    onClearProviderApiKey(editingProviderId)
+                    providerApiKey = ""
+                    status = "أُزيل مفتاح ${selectedConnection.label} من التخزين المشفّر."
+                }) { Text("مسح المفتاح") }
+            }
+        }
+        OutlinedButton(onClick = {
+            status = "جارٍ اختبار اتصال ${selectedConnection?.label}..."
+            onCheckProviderConnection(editingProviderId) { result -> status = result }
+        }) { Text("اختبار اتصال ${selectedConnection?.label ?: ""}") }
+        Text(
+            "ChatGPT وOpenAI يستخدمان واجهة OpenAI لكن لكل منهما عنواناً ومفتاحاً ونموذجاً مستقلًا. Claude يستخدم واجهته الرسمية. مفاتيح المزوّد تُرسل مباشرة إلى عنوان HTTPS الذي اخترته.",
+            color = Color.LightGray,
+            fontSize = 11.sp
+        )
+        HorizontalDivider(color = Color.Gray)
+        Text("تطبيقات الجهاز", color = Color.White, fontWeight = FontWeight.Bold)
+        Text(
+            "يعرض CASPER التطبيقات التي تظهر في مشغّل Android فقط. الفتح والمشاركة يتمان عبر النظام وباختيارك.",
+            color = Color.LightGray,
+            fontSize = 12.sp
+        )
+        OutlinedButton(onClick = onScanInstalledApps) { Text("فحص التطبيقات المثبّتة") }
+        if (installedApps.isNotEmpty()) {
+            OutlinedTextField(
+                value = installedAppFilter,
+                onValueChange = { installedAppFilter = it },
+                label = { Text("تصفية التطبيقات") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            installedApps.filter {
+                installedAppFilter.isBlank() ||
+                    it.label.contains(installedAppFilter, ignoreCase = true) ||
+                    it.packageName.contains(installedAppFilter, ignoreCase = true)
+            }.forEach { installedApp ->
+                Row(
+                    Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(installedApp.label, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(installedApp.packageName, color = Color.LightGray, fontSize = 10.sp)
+                    }
+                    TextButton(onClick = {
+                        status = if (onOpenInstalledApp(installedApp.packageName)) {
+                            "فُتح ${installedApp.label}."
+                        } else {
+                            "تعذّر فتح ${installedApp.label}."
+                        }
+                    }) { Text("فتح") }
+                    TextButton(onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:${installedApp.packageName}")
+                                )
+                            )
+                        } catch (_: ActivityNotFoundException) {
+                            status = "تعذّر فتح إعدادات ${installedApp.label}."
+                        }
+                    }) { Text("إعدادات") }
+                    TextButton(onClick = {
+                        if (query.isBlank()) {
+                            status = "اكتب نصاً في خانة المحادثة لمشاركته مع التطبيق."
+                        } else {
+                            try {
+                                val shareIntent = Intent(Intent.ACTION_SEND)
+                                    .setType("text/plain")
+                                    .setPackage(installedApp.packageName)
+                                    .putExtra(Intent.EXTRA_TEXT, query)
+                                context.startActivity(Intent.createChooser(shareIntent, "مشاركة مع ${installedApp.label}"))
+                            } catch (_: ActivityNotFoundException) {
+                                status = "لا يقبل ${installedApp.label} مشاركة النص."
+                            }
+                        }
+                    }) { Text("مشاركة") }
+                }
+            }
+        }
         if (status.isNotBlank()) Text(status, color = Cyan, fontSize = 13.sp)
     }
 }
@@ -1158,7 +1518,35 @@ private fun CasperDreams(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, avatarPath: String?) {
+private fun CasperMiniAvatar(avatarPath: String?, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .shadow(8.dp, CircleShape)
+            .background(Brush.radialGradient(listOf(Color(0xFF1779B5), Color(0xFF081A39))), CircleShape)
+            .border(1.dp, Cyan, CircleShape)
+            .clip(CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        avatarPath?.let { path ->
+            AsyncImage(
+                model = File(path),
+                contentDescription = "صورة كاسبر",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            )
+        } ?: Text("✦", color = Color(0xFFB6F3FF), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun CasperBotFace(
+    mood: String,
+    expression: String,
+    speaking: Boolean,
+    avatarPath: String?,
+    size: androidx.compose.ui.unit.Dp = 174.dp
+) {
+    val sizeScale = size.value / 174f
     val speakingTransition = rememberInfiniteTransition(label = "speaking")
     val mouthHeight by speakingTransition.animateFloat(
         initialValue = 6f,
@@ -1174,7 +1562,24 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
         animationSpec = tween(260),
         label = "eyes"
     )
-    Box(Modifier.size(174.dp).background(Color(0xFF101722), RoundedCornerShape(42.dp)), contentAlignment = Alignment.Center) {
+    val faceScale by animateFloatAsState(
+        targetValue = if (speaking) 1.035f else 1f,
+        animationSpec = tween(320),
+        label = "face"
+    )
+    val faceShape = RoundedCornerShape((42 * sizeScale).dp)
+    Box(
+        Modifier
+            .size(size)
+            .graphicsLayer(scaleX = faceScale, scaleY = faceScale)
+            .shadow((16 * sizeScale).dp, faceShape)
+            .background(
+                Brush.radialGradient(listOf(Color(0xFF234B66), Color(0xFF101722))),
+                faceShape
+            )
+            .border(1.dp, Cyan.copy(alpha = 0.55f), faceShape),
+        contentAlignment = Alignment.Center
+    ) {
         avatarPath?.let { path ->
             AsyncImage(
                 model = File(path),
@@ -1183,19 +1588,20 @@ private fun CasperBotFace(mood: String, expression: String, speaking: Boolean, a
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop
             )
         } ?: Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Eye(expression, eyeScale)
-                Eye(expression, eyeScale)
+            Row(horizontalArrangement = Arrangement.spacedBy((24 * sizeScale).dp)) {
+                Eye(expression, eyeScale * sizeScale)
+                Eye(expression, eyeScale * sizeScale)
             }
-            Spacer(Modifier.height(18.dp))
-            Text("✦", color = Cyan, fontSize = 16.sp)
+            Spacer(Modifier.height((18 * sizeScale).dp))
+            Text("✦", color = Cyan, fontSize = (16 * sizeScale).sp)
         }
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (avatarPath == null) 32.dp else 18.dp)
-                .width(if (expression == "happy") 46.dp else 34.dp)
-                .height(mouthHeight.dp)
+                .padding(bottom = (if (avatarPath == null) 32 else 18).let { (it * sizeScale).dp })
+                .width((if (expression == "happy") 46 else 34).let { (it * sizeScale).dp })
+                .height((mouthHeight * sizeScale).dp)
+                .shadow((8 * sizeScale).dp, RoundedCornerShape(50))
                 .background(Cyan.copy(alpha = 0.82f), RoundedCornerShape(50))
         )
     }
@@ -1206,42 +1612,84 @@ private fun Eye(expression: String, scale: Float) {
         Modifier.size(
             width = (42 * scale).dp,
             height = (54 * scale).dp
-        ).background(Color(0xFFB9F3FF), RoundedCornerShape(50)),
+        )
+            .shadow(8.dp, RoundedCornerShape(50))
+            .background(
+                Brush.verticalGradient(listOf(Color.White, Color(0xFF83E7FF))),
+                RoundedCornerShape(50)
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(50)),
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(25.dp).background(Color(0xFF087BAF), RoundedCornerShape(50)), contentAlignment = Alignment.TopEnd) {
+        Box(
+            Modifier.size(25.dp).background(
+                Brush.radialGradient(listOf(Color(0xFF35C8F2), Color(0xFF075B80))),
+                RoundedCornerShape(50)
+            ),
+            contentAlignment = Alignment.TopEnd
+        ) {
             Box(Modifier.padding(4.dp).size(7.dp).background(Color.White, RoundedCornerShape(50)))
+            Box(
+                Modifier.align(Alignment.BottomStart).padding(5.dp).size(4.dp)
+                    .background(Color(0xFFB9F3FF), RoundedCornerShape(50))
+            )
         }
     }
 }
 @Composable
-private fun MessageBubble(msg: ChatMessage, onSpeak: () -> Unit) {
+private fun MessageBubble(msg: ChatMessage, avatarPath: String?, onSpeak: () -> Unit) {
     val context = LocalContext.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (msg.fromUser) Arrangement.End else Arrangement.Start) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (msg.fromUser) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom
+    ) {
+        if (!msg.fromUser) CasperMiniAvatar(avatarPath, Modifier.size(34.dp))
         Column(
-            Modifier.widthIn(max = 300.dp).background(if (msg.fromUser) Color(0xFF075B80) else Panel,
-                RoundedCornerShape(18.dp)).padding(12.dp)
+            Modifier.padding(horizontal = 6.dp)
+                .widthIn(max = 320.dp)
+                .background(
+                    if (msg.fromUser) {
+                        Brush.linearGradient(listOf(Color(0xFF168CE8), ChatBlue, Color(0xFF0753B5)))
+                    } else {
+                        Brush.linearGradient(listOf(AssistantBubble, Color(0xFF142A4E)))
+                    },
+                    RoundedCornerShape(
+                        topStart = 22.dp,
+                        topEnd = 22.dp,
+                        bottomEnd = if (msg.fromUser) 5.dp else 22.dp,
+                        bottomStart = if (msg.fromUser) 22.dp else 5.dp
+                    )
+                )
+                .border(
+                    1.dp,
+                    if (msg.fromUser) Color(0xFF4A9FFF).copy(alpha = 0.55f) else Color(0xFF31588A),
+                    RoundedCornerShape(22.dp)
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             if (!msg.fromUser) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("كاسبر", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("CASPER", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
                     IconButton(onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Casper reply", msg.text))
                         Toast.makeText(context, "نُسخ الرد.", Toast.LENGTH_SHORT).show()
                     }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "نسخ الرد", tint = Cyan)
+                        Icon(Icons.Default.ContentCopy, contentDescription = "نسخ الرد", tint = Cyan, modifier = Modifier.size(18.dp))
                     }
                     IconButton(onClick = onSpeak, modifier = Modifier.size(36.dp)) {
                         Icon(
                             Icons.Default.VolumeUp,
                             contentDescription = "اقرأ الرد بصوت",
-                            tint = Cyan
+                            tint = Cyan,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
-            Text(msg.text, color = Color.White, fontSize = 14.sp)
+            Text(msg.text, color = Color.White, fontSize = 16.sp, lineHeight = 24.sp)
             msg.imagePath?.let { path ->
                 AsyncImage(
                     model = File(path),
@@ -1249,7 +1697,16 @@ private fun MessageBubble(msg: ChatMessage, onSpeak: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
                 )
             }
-            if (!msg.fromUser) Text(if (msg.source == "cloud") "عبر الإنترنت" else "وضع محلي", color = Color.LightGray, fontSize = 9.sp)
+            if (!msg.fromUser) {
+                val sourceLabel = when (msg.source) {
+                    "claude" -> "Claude"
+                    "chatgpt" -> "ChatGPT"
+                    "openai" -> "OpenAI"
+                    "cloud" -> "CASPER · متصل"
+                    else -> "وضع محلي"
+                }
+                Text(sourceLabel, color = Color(0xFF9AB4DC), fontSize = 10.sp)
+            }
         }
     }
 }

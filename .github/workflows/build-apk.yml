@@ -37,7 +37,6 @@ jobs:
         env:
           CASPER_API_BASE: ${{ github.event.inputs.api_base || vars.CASPER_API_BASE || 'http://10.0.2.2:8000/' }}
         run: |
-          gradle wrapper --gradle-version 8.9
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest assembleDebug "-PCASPER_API_BASE=$CASPER_API_BASE"
       - name: Upload APK
@@ -47,6 +46,7 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
       - name: Publish self-update release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

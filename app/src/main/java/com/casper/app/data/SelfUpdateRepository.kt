@@ -19,7 +19,7 @@ class SelfUpdateRepository(private val context: Context) {
     private val releaseUrl =
         "https://api.github.com/repos/azkredhwane-web/Casper1/releases"
 
-    fun downloadLatestUpdate(): Uri {
+    fun downloadLatestUpdate(): Pair<String, Uri> {
         val request = Request.Builder()
             .url(releaseUrl)
             .header("Accept", "application/vnd.github+json")
@@ -31,7 +31,11 @@ class SelfUpdateRepository(private val context: Context) {
                 response.body?.string() ?: error("Empty update response")
             )
         }
-        val release = releases.firstOrNull { !it.draft && it.assets.isNotEmpty() }
+        val release = releases.firstOrNull { candidate ->
+            !candidate.draft && candidate.assets.any {
+                it.name.endsWith(".apk", ignoreCase = true)
+            }
+        }
             ?: error("No published update is available")
         val asset = release.assets.firstOrNull {
             it.name.endsWith(".apk", ignoreCase = true)
@@ -47,32 +51,28 @@ class SelfUpdateRepository(private val context: Context) {
             error("Unable to create update directory")
         }
         val apk = File(updateDirectory, "Casper-update.apk")
-        client.newCall(updateRequest).execute().use { response ->
-            if (!response.isSuccessful) error("APK download returned ${response.code}")
-            response.body?.byteStream()?.use { input ->
-                apk.outputStream().use { output -> input.copyTo(output) }
-            } ?: error("APK download returned an empty response")
+        val temporaryApk = File(updateDirectory, "Casper-update.apk.tmp")
+        try {
+            client.newCall(updateRequest).execute().use { response ->
+                if (!response.isSuccessful) error("APK download returned ${response.code}")
+                val copiedBytes = response.body?.byteStream()?.use { input ->
+                    temporaryApk.outputStream().use { output -> input.copyTo(output) }
+                } ?: error("APK download returned an empty response")
+                if (copiedBytes <= 0 || (asset.size > 0 && copiedBytes != asset.size)) {
+                    error("APK download size did not match the release metadata")
+                }
+            }
+            if (apk.exists() && !apk.delete()) error("Unable to replace the previous update")
+            if (!temporaryApk.renameTo(apk)) error("Unable to finalize the downloaded update")
+        } catch (exception: Exception) {
+            temporaryApk.delete()
+            throw exception
         }
-        return FileProvider.getUriForFile(
+        val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
             apk
         )
-    }
-
-    fun latestReleaseName(): String {
-        val request = Request.Builder()
-            .url(releaseUrl)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "Casper-Android")
-            .build()
-        val releases = client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("Update check returned ${response.code}")
-            json.decodeFromString<List<GitHubRelease>>(
-                response.body?.string() ?: error("Empty update response")
-            )
-        }
-        return releases.firstOrNull { !it.draft && it.assets.isNotEmpty() }
-            ?.tag_name ?: error("No update is available")
+        return release.tag_name to uri
     }
 }

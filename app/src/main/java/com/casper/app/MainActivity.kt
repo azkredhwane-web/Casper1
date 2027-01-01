@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,11 +36,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         vm = ViewModelProvider(this)[CasperViewModel::class.java]
-        registerReceiver(
-            screenTextReceiver,
-            IntentFilter(CasperScreenReaderService.ACTION_SCREEN_TEXT),
-            Context.RECEIVER_NOT_EXPORTED
-        )
+        val screenTextFilter = IntentFilter(CasperScreenReaderService.ACTION_SCREEN_TEXT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenTextReceiver, screenTextFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(screenTextReceiver, screenTextFilter)
+        }
         setContent {
             CasperTheme {
                 var unlocked by remember { mutableStateOf(!vm.hasAppPin) }

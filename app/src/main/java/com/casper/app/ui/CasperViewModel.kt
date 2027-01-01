@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import android.util.Log
 import android.speech.tts.TextToSpeech
@@ -23,6 +24,10 @@ import com.casper.app.data.DeviceIdentity
 import com.casper.app.data.SavedMemoryEntity
 import com.casper.app.data.SelfUpdateRepository
 import com.casper.app.data.MiniAppEntity
+import com.casper.app.data.ProviderConnection
+import com.casper.app.data.ProviderConnectionStore
+import com.casper.app.data.ProviderConnectionSummary
+import com.casper.app.data.InstalledAppSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,12 +54,15 @@ data class CasperState(
     val voiceName: String = "افتراضي",
     val voiceProfile: String = "ثنائي",
     val screenText: String = "",
-    val miniApps: List<MiniAppEntity> = emptyList()
+    val miniApps: List<MiniAppEntity> = emptyList(),
+    val activeProvider: String = "casper",
+    val installedApps: List<InstalledAppSummary> = emptyList()
 )
 
 class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("casper_learning", android.content.Context.MODE_PRIVATE)
     private val connectionPrefs = app.getSharedPreferences("casper_connection", android.content.Context.MODE_PRIVATE)
+    private val providerConnectionStore = ProviderConnectionStore(app)
     private val personalityPrefs = app.getSharedPreferences("casper_personality", android.content.Context.MODE_PRIVATE)
     private val securityPrefs = app.getSharedPreferences("casper_security", android.content.Context.MODE_PRIVATE)
     private val voicePrefs = app.getSharedPreferences("casper_voice", android.content.Context.MODE_PRIVATE)
@@ -69,7 +77,11 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     val serverUrl: String
         get() = connectionPrefs.getString("server_url", BuildConfig.DEFAULT_API_BASE).orEmpty()
     val appToken: String
-        get() = connectionPrefs.getString("app_token", BuildConfig.APP_API_TOKEN).orEmpty()
+        get() = providerConnectionStore.apiKey("casper").ifBlank {
+            connectionPrefs.getString("app_token", BuildConfig.APP_API_TOKEN).orEmpty()
+        }
+    private val initialProvider = connectionPrefs.getString("active_provider", "casper")
+        ?.takeIf { it in PROVIDER_IDS } ?: "casper"
     private val session = prefs.getString("conversation_id", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("conversation_id", it).apply()
     }
@@ -83,7 +95,8 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         CasperState(
             personality = initialPersonality,
             avatarPath = initialAvatar,
-            voiceProfile = voiceProfile
+            voiceProfile = voiceProfile,
+            activeProvider = initialProvider
         )
     )
     val state: StateFlow<CasperState> = _state
@@ -96,6 +109,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        migrateLegacyAppToken()
         textToSpeech = TextToSpeech(app) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 val languageResult = textToSpeech?.setLanguage(Locale("ar"))
@@ -289,12 +303,109 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     fun saveConnectionSettings(serverUrl: String, appToken: String): Boolean {
         val normalizedUrl = serverUrl.trim().trimEnd('/') + "/"
         val uri = Uri.parse(normalizedUrl)
-        if (uri.host.isNullOrBlank() || uri.scheme !in setOf("https", "http")) return false
-        connectionPrefs.edit()
-            .putString("server_url", normalizedUrl)
-            .putString("app_token", appToken.trim())
-            .apply()
+        if (uri.host.isNullOrBlank() ||
+            uri.encodedAuthority?.contains('@') == true ||
+            uri.scheme !in setOf("https", "http") ||
+            (uri.scheme == "http" && !BuildConfig.ALLOW_CLEARTEXT_TRAFFIC) ||
+            appToken.any { it == '\n' || it == '\r' }
+        ) return false
+        connectionPrefs.edit().putString("server_url", normalizedUrl).apply()
+        if (appToken.isNotBlank()) {
+            providerConnectionStore.saveApiKey("casper", appToken.trim())
+        }
         repo = createRepository()
+        return true
+    }
+
+    fun providerConnectionSummaries(): List<ProviderConnectionSummary> {
+        val summaries = mutableListOf(
+            ProviderConnectionSummary(
+                id = "casper",
+                label = "CASPER",
+                endpoint = serverUrl,
+                model = "",
+                hasApiKey = appToken.isNotBlank()
+            )
+        )
+        listOf("chatgpt", "openai", "claude").forEach { id ->
+            val config = providerConnectionStore.load(id)
+            summaries.add(
+                ProviderConnectionSummary(
+                    id = id,
+                    label = providerLabel(id),
+                    endpoint = config.endpoint,
+                    model = config.model,
+                    hasApiKey = config.apiKey.isNotBlank()
+                )
+            )
+        }
+        return summaries
+    }
+
+    fun saveProviderConnection(
+        providerId: String,
+        endpoint: String,
+        model: String,
+        apiKey: String
+    ): Boolean {
+        if (providerId == "casper") {
+            return saveConnectionSettings(endpoint, apiKey)
+        }
+        if (providerId !in EXTERNAL_PROVIDER_IDS) return false
+
+        val normalizedEndpoint = normalizeSecureEndpoint(endpoint) ?: return false
+        val cleanModel = model.trim()
+        val cleanApiKey = apiKey.trim()
+        if (cleanModel.isBlank() || cleanApiKey.any { it == '\n' || it == '\r' }) return false
+        val existingKey = providerConnectionStore.apiKey(providerId)
+        providerConnectionStore.save(
+            providerId,
+            normalizedEndpoint,
+            cleanModel,
+            cleanApiKey.ifBlank { existingKey }
+        )
+        return true
+    }
+
+    fun clearProviderApiKey(providerId: String) {
+        if (providerId == "casper") {
+            providerConnectionStore.removeApiKey("casper")
+            connectionPrefs.edit().remove("app_token").apply()
+            repo = createRepository()
+        } else if (providerId in EXTERNAL_PROVIDER_IDS) {
+            providerConnectionStore.removeApiKey(providerId)
+        }
+    }
+
+    fun setActiveProvider(providerId: String) {
+        if (providerId !in PROVIDER_IDS) return
+        connectionPrefs.edit().putString("active_provider", providerId).apply()
+        _state.value = _state.value.copy(activeProvider = providerId)
+    }
+
+    fun scanInstalledApps() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val packageManager = getApplication<Application>().packageManager
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val apps = packageManager.queryIntentActivities(launcherIntent, 0)
+                .mapNotNull { resolve ->
+                    val activity = resolve.activityInfo ?: return@mapNotNull null
+                    InstalledAppSummary(
+                        packageName = activity.packageName,
+                        label = resolve.loadLabel(packageManager).toString()
+                    )
+                }
+                .distinctBy(InstalledAppSummary::packageName)
+                .sortedBy(InstalledAppSummary::label)
+            _state.value = _state.value.copy(installedApps = apps)
+        }
+    }
+
+    fun openInstalledApp(packageName: String): Boolean {
+        val launchIntent = getApplication<Application>().packageManager
+            .getLaunchIntentForPackage(packageName) ?: return false
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        getApplication<Application>().startActivity(launchIntent)
         return true
     }
 
@@ -453,8 +564,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     fun checkForUpdate(onResult: (String, Uri?) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val releaseName = selfUpdater.latestReleaseName()
-                val apkUri = selfUpdater.downloadLatestUpdate()
+                val (releaseName, apkUri) = selfUpdater.downloadLatestUpdate()
                 val message = "تتوفر حزمة التحديث $releaseName."
                 viewModelScope.launch(Dispatchers.Main) { onResult(message, apkUri) }
             } catch (exception: Exception) {
@@ -466,13 +576,83 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun installUpdate(uri: Uri) {
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun checkConnection(onResult: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val message = try {
+                val health = repo.checkHealth()
+                if (health.status != "ok") {
+                    "استجاب الخادم بحالة غير متوقعة: ${health.status}."
+                } else {
+                    val cloud = if (health.cloudConfigured) {
+                        "مزود الذكاء الاصطناعي مضبوط."
+                    } else {
+                        "الخادم متصل، لكن مزود الذكاء الاصطناعي غير مضبوط."
+                    }
+                    val binding = if (health.deviceBound) {
+                        "ربط الجهاز مضبوط."
+                    } else {
+                        "ربط الجهاز غير مضبوط."
+                    }
+                    "الاتصال بالخادم ناجح. $cloud $binding"
+                }
+            } catch (exception: Exception) {
+                Log.e("CasperViewModel", "Server health check failed", exception)
+                "تعذر الاتصال بالخادم: ${exception.message ?: "تحقق من الإنترنت ورابط الخادم."}"
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(message) }
         }
-        getApplication<Application>().startActivity(intent)
+    }
+
+    fun checkProviderConnection(providerId: String, onResult: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val message = try {
+                if (providerId == "casper") {
+                    val health = repo.checkHealth()
+                    if (health.status != "ok") error("استجابة الخادم غير متوقعة.")
+                    "اتصال CASPER ناجح؛ ${if (health.cloudConfigured) "مزود الخادم مضبوط" else "مزود الخادم غير مضبوط"}."
+                } else {
+                    require(providerId in EXTERNAL_PROVIDER_IDS) { "المزوّد غير معروف." }
+                    repo.checkProviderConnection(providerConnectionStore.load(providerId))
+                    "اتصال ${providerLabel(providerId)} ناجح."
+                }
+            } catch (exception: Exception) {
+                Log.e("CasperViewModel", "Provider connectivity check failed for $providerId", exception)
+                exception.message ?: "تعذر الاتصال بمزوّد ${providerLabel(providerId)}."
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(message) }
+        }
+    }
+
+    fun installUpdate(uri: Uri): String {
+        val context = getApplication<Application>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            return try {
+                context.startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                "اسمح لكاسبر بتثبيت تطبيقات غير معروفة، ثم اضغط «تثبيت التحديث» مجدداً."
+            } catch (exception: Exception) {
+                Log.e("CasperViewModel", "Unable to open unknown-app settings", exception)
+                "تعذر فتح إعدادات السماح بالتثبيت."
+            }
+        }
+        return try {
+            val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            "فُتح مثبّت Android؛ أكّد التثبيت من النظام."
+        } catch (exception: Exception) {
+            Log.e("CasperViewModel", "Unable to launch Android package installer", exception)
+            "تعذر فتح مثبت Android لهذا الملف."
+        }
     }
 
     private fun createRepository() = ChatRepository(
@@ -483,6 +663,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun submit(text: String, imageUri: Uri?, capturedBitmap: Bitmap?, taskMode: String) {
         if (text.isBlank() || _state.value.busy) return
+        val selectedProvider = _state.value.activeProvider
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -498,15 +679,28 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                     fromUser = true,
                     imagePath = image?.second
                 ))
-                val result = repo.answer(
-                    text,
-                    session,
-                    memory.toList(),
-                    history,
-                    image?.first,
-                    taskMode,
-                    personalityPrompt(initialPersonality)
-                )
+                val result = if (selectedProvider == "casper") {
+                    repo.answer(
+                        text,
+                        session,
+                        memory.toList(),
+                        history,
+                        image?.first,
+                        taskMode,
+                        personalityPrompt(initialPersonality)
+                    )
+                } else {
+                    repo.answerWithProvider(
+                        providerConnectionStore.load(selectedProvider),
+                        text,
+                        session,
+                        memory.toList(),
+                        history,
+                        image?.first,
+                        taskMode,
+                        personalityPrompt(initialPersonality)
+                    )
+                }
                 dao.insertMessage(ChatMessageEntity(
                     conversationId = session,
                     text = result.reply,
@@ -521,15 +715,19 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                         result.mood.contains("قلق") || result.mood.contains("متأمل") -> "thinking"
                         else -> "neutral"
                     },
-                    mode = if (result.source == "cloud") "متصل" else "محلي"
+                    mode = if (result.source == "cloud" || selectedProvider != "casper") "متصل" else "محلي"
                 )
             } catch (exception: Exception) {
                 Log.e("CasperViewModel", "Image analysis failed", exception)
                 _state.value = _state.value.copy(
                     messages = _state.value.messages + ChatMessage(
                         System.currentTimeMillis(),
-                        if (imageUri != null || capturedBitmap != null) "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات نموذج الصور."
-                        else "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين.",
+                        exception.message?.takeIf { it.isNotBlank() }?.take(240)
+                            ?: if (imageUri != null || capturedBitmap != null) {
+                                "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات المزوّد."
+                            } else {
+                                "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين."
+                            },
                         false,
                         "local"
                     ),
@@ -644,4 +842,33 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         database.close()
     }
 
+    private fun normalizeSecureEndpoint(value: String): String? {
+        val trimmed = value.trim().trimEnd('/')
+        val uri = Uri.parse(trimmed)
+        if (uri.scheme != "https" || uri.host.isNullOrBlank() ||
+            uri.encodedAuthority?.contains('@') == true ||
+            uri.query != null || uri.fragment != null
+        ) return null
+        return trimmed
+    }
+
+    private fun migrateLegacyAppToken() {
+        val legacyToken = connectionPrefs.getString("app_token", null)
+        if (!legacyToken.isNullOrBlank() && !providerConnectionStore.hasApiKey("casper")) {
+            providerConnectionStore.saveApiKey("casper", legacyToken)
+            connectionPrefs.edit().remove("app_token").apply()
+        }
+    }
+
+    private fun providerLabel(id: String): String = when (id) {
+        "chatgpt" -> "ChatGPT"
+        "openai" -> "OpenAI"
+        "claude" -> "Claude"
+        else -> "CASPER"
+    }
+
+    companion object {
+        private val EXTERNAL_PROVIDER_IDS = setOf("chatgpt", "openai", "claude")
+        private val PROVIDER_IDS = EXTERNAL_PROVIDER_IDS + "casper"
+    }
 }
