@@ -45,7 +45,9 @@ CLAUDE_OIDC_CONFIGURED = all(os.getenv(name, "").strip() for name in (
     "ANTHROPIC_WORKSPACE_ID",
     "ANTHROPIC_IDENTITY_TOKEN_FILE",
 ))
-CLAUDE_CONFIGURED = bool((CLAUDE_API_KEY or CLAUDE_OIDC_CONFIGURED) and CLAUDE_MODEL)
+ANTHROPIC_STATIC_KEY_PRESENT = bool(os.getenv("ANTHROPIC_API_KEY", "").strip())
+CLAUDE_OIDC_ACTIVE = bool(CLAUDE_OIDC_CONFIGURED and not CLAUDE_API_KEY and not ANTHROPIC_STATIC_KEY_PRESENT)
+CLAUDE_CONFIGURED = bool((CLAUDE_API_KEY or CLAUDE_OIDC_ACTIVE) and CLAUDE_MODEL)
 
 def verify_device_id(device_id: str | None) -> None:
     if not APP_ALLOWED_DEVICE_ID:
@@ -89,6 +91,7 @@ async def health():
         "openai_configured": bool(OPENAI_API_KEY and OPENAI_MODEL),
         "claude_configured": CLAUDE_CONFIGURED,
         "claude_oidc_configured": CLAUDE_OIDC_CONFIGURED,
+        "claude_oidc_active": CLAUDE_OIDC_ACTIVE,
         "device_bound": bool(APP_ALLOWED_DEVICE_ID)
     }
 
@@ -108,7 +111,7 @@ async def chat(
         provider_key, provider_base_url, provider_model = OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL
     else:
         provider_key, provider_base_url, provider_model = API_KEY, BASE_URL, MODEL
-    if (req.imageData or req.attachmentData) and (not (provider_key or (provider == "claude" and CLAUDE_OIDC_CONFIGURED)) or not provider_model):
+    if (req.imageData or req.attachmentData) and (not (provider_key or (provider == "claude" and CLAUDE_OIDC_ACTIVE)) or not provider_model):
         raise HTTPException(status_code=503, detail=f"{provider} image analysis is not configured")
     if not (provider_key or (provider == "claude" and CLAUDE_OIDC_CONFIGURED)) or not provider_model:
         if provider != "casper":
@@ -179,7 +182,7 @@ async def chat(
                         "source": {"type": "base64", "media_type": media_type, "data": encoded}
                     })
                 claude_messages.append({"role": "user", "content": content})
-                if CLAUDE_API_KEY and not CLAUDE_OIDC_CONFIGURED:
+                if CLAUDE_API_KEY and not CLAUDE_OIDC_ACTIVE:
                     # Backward-compatible static-key path; configured OIDC takes priority.
                     response = await client.post(
                         provider_base_url + "/v1/messages",
@@ -237,7 +240,7 @@ async def chat(
                 data = response.json()
                 answer = data["choices"][0]["message"]["content"]
         return ChatResponse(reply=answer, source="cloud", conversationId=req.conversationId, mood="متفاعل")
-    except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+    except Exception as exc:
         logger.warning("%s model request failed: %s", provider, exc)
         if provider in {"chatgpt", "openai", "claude"}:
             raise HTTPException(status_code=502, detail=f"{provider} provider request failed") from exc
