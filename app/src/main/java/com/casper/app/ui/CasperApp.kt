@@ -74,9 +74,9 @@ fun CasperApp(vm: CasperViewModel) {
     val state by vm.state.collectAsState()
     val voicePrefs = remember(context) { context.getSharedPreferences("casper_voice", Context.MODE_PRIVATE) }
     var input by remember { mutableStateOf("") }
-    var directChatGPT by remember { mutableStateOf(state.connectionProvider == "chatgpt") }
+    var selectedProvider by remember { mutableStateOf(if (state.connectionProvider == "chatgpt") "openai" else state.connectionProvider) }
     LaunchedEffect(state.connectionProvider) {
-        directChatGPT = state.connectionProvider == "chatgpt"
+        selectedProvider = if (state.connectionProvider == "chatgpt") "openai" else state.connectionProvider
     }
     var autoSpeak by remember(voicePrefs) { mutableStateOf(voicePrefs.getBoolean("auto_speak", true)) }
     var voiceStatus by remember { mutableStateOf("") }
@@ -123,7 +123,7 @@ fun CasperApp(vm: CasperViewModel) {
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             lastActivityAt = System.currentTimeMillis()
-            vm.sendAttachment(uri, input, if (directChatGPT) "chatgpt" else "casper")
+            vm.sendAttachment(uri, input, selectedProvider)
             input = ""
             voiceStatus = ""
         }
@@ -656,7 +656,7 @@ fun CasperApp(vm: CasperViewModel) {
                                 appearancePrefs.edit().putString("style", requestedStyle).putString("mode", "ask").apply()
                                 botBubble = "كما طلبت! غيّرت مظهري. 👻"
                             } else {
-                                vm.send(input, if (directChatGPT) "chatgpt" else "casper")
+                                vm.send(input, selectedProvider)
                             }
                             input = ""
                             voiceStatus = ""
@@ -672,30 +672,26 @@ fun CasperApp(vm: CasperViewModel) {
                     horizontalArrangement = Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(
-                        onClick = { directChatGPT = false },
+                    FilterChip(
+                        selected = selectedProvider == "casper",
+                        onClick = { selectedProvider = "casper" },
                         enabled = !state.busy,
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
-                    ) {
-                        Text(
-                            "CAS",
-                            color = if (!directChatGPT) Cyan else Color.LightGray,
-                            fontSize = 11.sp,
-                            fontWeight = if (!directChatGPT) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                    TextButton(
-                        onClick = { directChatGPT = true },
+                        label = { Text("CAS") }
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    FilterChip(
+                        selected = selectedProvider == "openai",
+                        onClick = { selectedProvider = "openai" },
                         enabled = !state.busy,
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
-                    ) {
-                        Text(
-                            "GPT",
-                            color = if (directChatGPT) Cyan else Color.LightGray,
-                            fontSize = 11.sp,
-                            fontWeight = if (directChatGPT) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
+                        label = { Text("OpenAI") }
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    FilterChip(
+                        selected = selectedProvider == "claude",
+                        onClick = { selectedProvider = "claude" },
+                        enabled = !state.busy,
+                        label = { Text("Claude") }
+                    )
                 }
             }
         }
@@ -753,7 +749,7 @@ private fun CasperTools(
     }
     var editedServerUrl by remember { mutableStateOf(serverUrl) }
     var editedAppToken by remember { mutableStateOf(appToken) }
-    var editedProvider by remember { mutableStateOf(connectionProvider) }
+    var editedProvider by remember { mutableStateOf(if (connectionProvider == "chatgpt") "openai" else connectionProvider) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onAnalyzeImage(uri, query)
     }
@@ -1275,9 +1271,18 @@ private fun CasperTools(
         Text("اختر مزود الرد مع الاحتفاظ بعنوان خادم CASPER ورمز الربط الحاليين.", color = Color.LightGray, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = editedProvider == "casper", onClick = { editedProvider = "casper" }, label = { Text("CASPER") })
-            FilterChip(selected = editedProvider == "chatgpt", onClick = { editedProvider = "chatgpt" }, label = { Text("ChatGPT") })
+            FilterChip(selected = editedProvider == "openai", onClick = { editedProvider = "openai" }, label = { Text("OpenAI") })
+            FilterChip(selected = editedProvider == "claude", onClick = { editedProvider = "claude" }, label = { Text("Claude") })
         }
-        Text(if (editedProvider == "chatgpt") "يتطلب إعداد OPENAI_API_KEY على الخادم؛ لا تضع المفتاح داخل التطبيق." else "يستخدم مزود CASPER الحالي وإعداداته دون حذفها.", color = Cyan, fontSize = 12.sp)
+        Text(
+            when (editedProvider) {
+                "openai", "chatgpt" -> "يتطلب OPENAI_API_KEY على الخادم؛ لا تضع المفتاح داخل التطبيق."
+                "claude" -> "يتطلب CLAUDE_API_KEY على الخادم؛ لا تضع المفتاح داخل التطبيق."
+                else -> "يستخدم مزود CASPER الحالي وإعداداته دون حذفها."
+            },
+            color = Cyan,
+            fontSize = 12.sp
+        )
         OutlinedTextField(
             value = editedServerUrl,
             onValueChange = { editedServerUrl = it },
