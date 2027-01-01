@@ -29,6 +29,7 @@ import com.casper.app.data.LocalInferenceEngine
 import com.casper.app.data.LocalModelManager
 import com.casper.app.data.DeviceIdentity
 import com.casper.app.data.SavedMemoryEntity
+import com.casper.app.data.SecureMemoryStore
 import com.casper.app.data.SelfUpdateRepository
 import com.casper.app.data.MiniAppEntity
 import com.casper.app.search.CasperSearchRepository
@@ -78,6 +79,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = database.casperDao()
     val deviceBindingId = DeviceIdentity.hashedAndroidId(app)
     private val memory = mutableListOf<String>()
+    private val secureMemory = SecureMemoryStore(app)
     private var speechReady = false
     private var textToSpeech: TextToSpeech? = null
     private val selfUpdater = SelfUpdateRepository(app)
@@ -116,10 +118,23 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<CasperState> = _state
 
     private val initialization = viewModelScope.async(Dispatchers.IO) {
-        val oldMemory = prefs.getStringSet("memory", emptySet()).orEmpty()
-        dao.insertMemories(oldMemory.map { SavedMemoryEntity(it) })
-        if (oldMemory.isNotEmpty()) prefs.edit().remove("memory").apply()
-        memory.addAll(dao.getMemories().map { it.fact })
+        val legacyFacts = (prefs.getStringSet("memory", emptySet()).orEmpty() +
+            dao.getMemories().map { it.fact }).distinct().takeLast(100)
+        val encryptedFile = java.io.File(app.filesDir, "casper_secure/learned-memory.enc")
+        val encryptedFacts = try { secureMemory.load() } catch (exception: Exception) {
+            Log.e("CasperViewModel", "Secure memory could not be opened; legacy data retained", exception)
+            null
+        }
+        if (encryptedFacts != null) {
+            if (encryptedFacts.isEmpty() && legacyFacts.isNotEmpty() && !encryptedFile.exists()) {
+                secureMemory.save(legacyFacts)
+                memory.addAll(legacyFacts)
+            } else {
+                memory.addAll(encryptedFacts)
+            }
+            dao.clearMemories()
+            prefs.edit().remove("memory").apply()
+        }
     }
 
     init {
@@ -920,21 +935,17 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             ?.let { normalized.removePrefix(it).trim().trimEnd('.', '!', '؟') }
         if (!fact.isNullOrBlank()) {
             if (!memory.contains(fact)) {
-                dao.insertMemory(SavedMemoryEntity(fact))
                 memory.add(fact)
-                while (memory.size > 20) {
-                    dao.deleteMemory(memory.removeAt(0))
-                }
+                while (memory.size > 100) memory.removeAt(0)
+                secureMemory.save(memory)
             }
         }
 
         if (normalized.startsWith("انسَ ") || normalized.startsWith("انسى ")) {
             val forgotten = normalized.removePrefix("انسَ ").removePrefix("انسى ").trim()
             val forgottenFacts = memory.filter { it.contains(forgotten) }
-            forgottenFacts.forEach {
-                dao.deleteMemory(it)
-                memory.remove(it)
-            }
+            forgottenFacts.forEach { memory.remove(it) }
+            secureMemory.save(memory)
         }
     }
 
