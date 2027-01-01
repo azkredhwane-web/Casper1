@@ -39,7 +39,7 @@ class SecureMemoryStore(context: Context) {
     @Synchronized
     fun save(facts: List<String>) {
         val array = JSONArray()
-        facts.distinct().takeLast(100).forEach(array::put)
+        facts.distinct().takeLast(100).forEach { fact -> array.put(fact) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(array.toString().toByteArray(Charsets.UTF_8))
