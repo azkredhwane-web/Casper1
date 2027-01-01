@@ -30,9 +30,21 @@ APP_TOKEN = os.getenv("APP_API_TOKEN", "")
 APP_ALLOWED_DEVICE_ID = os.getenv("APP_ALLOWED_DEVICE_ID", "").strip()
 
 def verify_device_id(device_id: str | None) -> None:
-    if not APP_ALLOWED_DEVICE_ID:
+    configured_id = APP_ALLOWED_DEVICE_ID
+    if not configured_id:
+        logger.error("Device binding unavailable: configured=false")
         raise HTTPException(status_code=503, detail="Device binding is not configured")
-    if not device_id or not hmac.compare_digest(device_id, APP_ALLOWED_DEVICE_ID):
+
+    matches = bool(device_id) and hmac.compare_digest(device_id, configured_id)
+    if not matches:
+        # Never log either identifier; lengths and the boolean result are sufficient for diagnosis.
+        logger.warning(
+            "Device binding rejected: header_present=%s header_length=%d configured_length=%d match=%s",
+            bool(device_id),
+            len(device_id or ""),
+            len(configured_id),
+            matches,
+        )
         raise HTTPException(status_code=403, detail="This device is not authorized")
 
 class ChatTurn(BaseModel):

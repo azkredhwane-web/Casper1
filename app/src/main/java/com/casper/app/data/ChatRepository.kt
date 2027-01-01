@@ -9,6 +9,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
+class ChatServerException(val statusCode: Int) : Exception("CASPER server rejected the request (HTTP $statusCode)")
+
 class ChatRepository(
     private val baseUrl: String,
     private val appToken: String = "",
@@ -47,7 +49,12 @@ class ChatRepository(
                 .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) error("Server returned ${response.code}")
+                if (!response.isSuccessful) {
+                    if (response.code == 401 || response.code == 403 || response.code == 503) {
+                        throw ChatServerException(response.code)
+                    }
+                    error("Server returned ${response.code}")
+                }
                 val result = json.decodeFromString<ChatResponse>(response.body?.string() ?: error("Empty response"))
                 if (result.source == "local" && imageData == null) {
                     localBrain.answer(message, conversationId, memory, history)
@@ -55,6 +62,8 @@ class ChatRepository(
                     result
                 }
             }
+        } catch (exception: ChatServerException) {
+            throw exception
         } catch (exception: Exception) {
             if (imageData != null) throw exception
             localBrain.answer(message, conversationId, memory, history)

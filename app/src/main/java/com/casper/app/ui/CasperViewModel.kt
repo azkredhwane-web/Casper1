@@ -18,6 +18,7 @@ import com.casper.app.BuildConfig
 import com.casper.app.data.ChatMessage
 import com.casper.app.data.ChatMessageEntity
 import com.casper.app.data.ChatRepository
+import com.casper.app.data.ChatServerException
 import com.casper.app.data.ChatTurn
 import com.casper.app.data.DeviceIdentity
 import com.casper.app.data.SavedMemoryEntity
@@ -528,8 +529,11 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(
                     messages = _state.value.messages + ChatMessage(
                         System.currentTimeMillis(),
-                        if (imageUri != null || capturedBitmap != null) "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات نموذج الصور."
-                        else "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين.",
+                        when (exception) {
+                            is ChatServerException -> "رفض خادم CASPER الطلب (HTTP ${exception.statusCode}). تحقق من ربط الجهاز وإعدادات الخادم."
+                            else -> if (imageUri != null || capturedBitmap != null) "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات نموذج الصور."
+                            else "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين."
+                        },
                         false,
                         "local"
                     ),
