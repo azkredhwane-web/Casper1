@@ -158,6 +158,8 @@ fun CasperApp(vm: CasperViewModel) {
                     voiceProfile = state.voiceProfile,
                     onSetVoiceProfile = vm::setVoiceProfile,
                     hasAppPin = vm.hasAppPin,
+                    learnedMemoryCount = state.learnedMemoryCount,
+                    onClearLearnedMemory = vm::clearLearnedMemory,
                     onSetAppPin = vm::setAppPin,
                     onClearAppPin = vm::clearAppPin,
                     onSearchFiles = vm::searchPhoneMedia,
@@ -226,6 +228,8 @@ private fun CasperTools(
     personality: String,
     screenText: String,
     hasAppPin: Boolean,
+    learnedMemoryCount: Int,
+    onClearLearnedMemory: () -> Unit,
     onSetAppPin: (String) -> Boolean,
     onClearAppPin: () -> Unit,
     onSearchFiles: (String) -> List<String>,
@@ -426,6 +430,31 @@ private fun CasperTools(
                 enabled = !busy && query.isNotBlank(),
                 onClick = { onSendMode(query, "deep_search") }
             ) { Text("بحث معمق") }
+        }
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Panel, RoundedCornerShape(14.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("ذاكرة كاسبر المحمية", color = Cyan, fontWeight = FontWeight.Bold)
+            Text(
+                "عدد المعلومات المحفوظة: $learnedMemoryCount. تُشفّر محلياً داخل مساحة التطبيق باستخدام Android Keystore.",
+                color = Color.LightGray,
+                fontSize = 12.sp
+            )
+            Text(
+                "للحفظ قل: تذكر أن ... أو احفظ أن ... ويمكنك حذف الذاكرة كلها من هنا.",
+                color = Color.LightGray,
+                fontSize = 11.sp
+            )
+            OutlinedButton(
+                enabled = learnedMemoryCount > 0,
+                onClick = {
+                    onClearLearnedMemory()
+                    status = "تم طلب مسح ذاكرة التعلم المحمية."
+                }
+            ) { Text("مسح ذاكرة التعلم") }
         }
         Text("شخصية كاسبر", color = Color.White, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

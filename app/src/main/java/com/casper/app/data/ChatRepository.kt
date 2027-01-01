@@ -49,14 +49,14 @@ class ChatRepository(
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) error("Server returned ${response.code}")
                 val result = json.decodeFromString<ChatResponse>(response.body?.string() ?: error("Empty response"))
-                if (result.source == "local" && imageData == null) {
+                if (result.source == "local" && imageData == null && taskMode != "deep_search") {
                     localBrain.answer(message, conversationId, memory, history)
                 } else {
                     result
                 }
             }
         } catch (exception: Exception) {
-            if (imageData != null) throw exception
+            if (imageData != null || taskMode == "deep_search") throw exception
             localBrain.answer(message, conversationId, memory, history)
         }
     }

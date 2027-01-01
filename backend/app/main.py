@@ -1,6 +1,9 @@
 import os
 import logging
 import hmac
+import re
+from html import unescape
+from urllib.parse import quote_plus, urlparse, parse_qs
 from typing import List, Literal
 import httpx
 from fastapi import FastAPI, Header, HTTPException
@@ -66,6 +69,46 @@ async def health():
         "device_bound": bool(APP_ALLOWED_DEVICE_ID)
     }
 
+async def search_web(query: str) -> list[dict[str, str]]:
+    """Fetch real public web results from DuckDuckGo HTML; never fabricate results."""
+    try:
+        async with httpx.AsyncClient(
+            timeout=18,
+            follow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; CasperSearch/1.0)"}
+        ) as client:
+            response = await client.get(
+                "https://html.duckduckgo.com/html/?q=" + quote_plus(query)
+            )
+            response.raise_for_status()
+            html = response.text
+        anchors = re.findall(
+            r'<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
+            html, flags=re.I | re.S
+        )
+        snippets = re.findall(
+            r'<(?:a|div)[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|div)>',
+            html, flags=re.I | re.S
+        )
+        results: list[dict[str, str]] = []
+        for index, (href, title_html) in enumerate(anchors[:6]):
+            url = unescape(href)
+            if "uddg=" in url:
+                url = parse_qs(urlparse(url).query).get("uddg", [url])[0]
+            if not url.startswith(("https://", "http://")):
+                continue
+            title = re.sub(r"<[^>]+>", "", unescape(title_html)).strip()
+            snippet_html = snippets[index] if index < len(snippets) else ""
+            snippet = re.sub(r"<[^>]+>", " ", unescape(snippet_html))
+            snippet = re.sub(r"\s+", " ", snippet).strip()
+            if title:
+                results.append({"title": title[:300], "url": url, "snippet": snippet[:800]})
+        return results
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Internet search failed: %s", exc)
+        raise HTTPException(status_code=502, detail="Internet search service is unavailable") from exc
+
+
 @app.post("/v1/chat", response_model=ChatResponse)
 async def chat(
     req: ChatRequest,
@@ -96,6 +139,19 @@ async def chat(
         "deep_search": "وضع البحث المعمق: قارن الأدلة والسيناريوهات، واشرح مصادر عدم اليقين، ولا تدّع وصولاً إلى الويب إذا لم يُرفق دليل.",
     }
     system += "\n" + task_instructions.get(req.taskMode, "وضع المحادثة: اجعل الرد موجزاً ومفيداً.")
+    if req.taskMode == "deep_search":
+        search_results = await search_web(req.message)
+        if not search_results:
+            raise HTTPException(status_code=502, detail="Internet search returned no usable results")
+        evidence = "\n".join(
+            f"[{i}] {item['title']}\nURL: {item['url']}\nSnippet: {item['snippet']}"
+            for i, item in enumerate(search_results, 1)
+        )
+        system += (
+            "\nأنت تحلل نتائج بحث ويب حقيقية مرفقة أدناه. استند إليها فقط في الادعاءات الحديثة، "
+            "ميّز بين ما تؤكده النتائج وما لا تؤكده، وأدرج روابط المصادر ذات الصلة كاملة في نهاية الرد. "
+            "لا تختلق مصادر أو روابط.\nنتائج البحث:\n" + evidence
+        )
     messages = [{"role": "system", "content": system}]
     if req.memory:
         messages.append({"role": "system", "content": "ذكريات صرح المستخدم بحفظها: " + " | ".join(req.memory)})
