@@ -179,8 +179,8 @@ async def chat(
                         "source": {"type": "base64", "media_type": media_type, "data": encoded}
                     })
                 claude_messages.append({"role": "user", "content": content})
-                if CLAUDE_API_KEY:
-                    # Backward-compatible static-key path.
+                if CLAUDE_API_KEY and not CLAUDE_OIDC_CONFIGURED:
+                    # Backward-compatible static-key path; configured OIDC takes priority.
                     response = await client.post(
                         provider_base_url + "/v1/messages",
                         headers={
