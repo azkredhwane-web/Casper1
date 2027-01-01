@@ -37,6 +37,15 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
 CLAUDE_API_KEY = os.getenv("CLAUDE_API_KEY", "")
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-3-5-sonnet-latest")
 ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/")
+# Render supplies ANTHROPIC_IDENTITY_TOKEN_FILE automatically when federation is enabled.
+CLAUDE_OIDC_CONFIGURED = all(os.getenv(name, "").strip() for name in (
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_ORGANIZATION_ID",
+    "ANTHROPIC_SERVICE_ACCOUNT_ID",
+    "ANTHROPIC_WORKSPACE_ID",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE",
+))
+CLAUDE_CONFIGURED = bool((CLAUDE_API_KEY or CLAUDE_OIDC_CONFIGURED) and CLAUDE_MODEL)
 
 def verify_device_id(device_id: str | None) -> None:
     if not APP_ALLOWED_DEVICE_ID:
@@ -78,7 +87,8 @@ async def health():
         "cloud_configured": bool(API_KEY and MODEL),
         "chatgpt_configured": bool(OPENAI_API_KEY and OPENAI_MODEL),
         "openai_configured": bool(OPENAI_API_KEY and OPENAI_MODEL),
-        "claude_configured": bool(CLAUDE_API_KEY and CLAUDE_MODEL),
+        "claude_configured": CLAUDE_CONFIGURED,
+        "claude_oidc_configured": CLAUDE_OIDC_CONFIGURED,
         "device_bound": bool(APP_ALLOWED_DEVICE_ID)
     }
 
@@ -98,9 +108,9 @@ async def chat(
         provider_key, provider_base_url, provider_model = OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL
     else:
         provider_key, provider_base_url, provider_model = API_KEY, BASE_URL, MODEL
-    if (req.imageData or req.attachmentData) and (not provider_key or not provider_model):
+    if (req.imageData or req.attachmentData) and (not (provider_key or (provider == "claude" and CLAUDE_OIDC_CONFIGURED)) or not provider_model):
         raise HTTPException(status_code=503, detail=f"{provider} image analysis is not configured")
-    if not provider_key or not provider_model:
+    if not (provider_key or (provider == "claude" and CLAUDE_OIDC_CONFIGURED)) or not provider_model:
         if provider != "casper":
             raise HTTPException(status_code=503, detail=f"{provider} provider is not configured on the server")
         return ChatResponse(reply=local_reply(req.message), source="local",
@@ -169,27 +179,44 @@ async def chat(
                         "source": {"type": "base64", "media_type": media_type, "data": encoded}
                     })
                 claude_messages.append({"role": "user", "content": content})
-                response = await client.post(
-                    provider_base_url + "/v1/messages",
-                    headers={
-                        "x-api-key": provider_key,
-                        "anthropic-version": "2023-06-01",
-                        "content-type": "application/json"
-                    },
-                    json={
-                        "model": provider_model,
-                        "max_tokens": 4096,
-                        "system": system,
-                        "messages": claude_messages,
-                        "temperature": 0.85
-                    }
-                )
-                response.raise_for_status()
-                data = response.json()
-                answer = "\\n".join(
-                    block.get("text", "") for block in data.get("content", [])
-                    if block.get("type") == "text"
-                ).strip()
+                if CLAUDE_API_KEY:
+                    # Backward-compatible static-key path.
+                    response = await client.post(
+                        provider_base_url + "/v1/messages",
+                        headers={
+                            "x-api-key": provider_key,
+                            "anthropic-version": "2023-06-01",
+                            "content-type": "application/json"
+                        },
+                        json={
+                            "model": provider_model,
+                            "max_tokens": 4096,
+                            "system": system,
+                            "messages": claude_messages,
+                            "temperature": 0.85
+                        }
+                    )
+                    response.raise_for_status()
+                    data = response.json()
+                    answer = "\\n".join(
+                        block.get("text", "") for block in data.get("content", [])
+                        if block.get("type") == "text"
+                    ).strip()
+                else:
+                    # Render OIDC: SDK exchanges and refreshes short-lived credentials.
+                    from anthropic import AsyncAnthropic
+                    async with AsyncAnthropic(base_url=provider_base_url) as claude_client:
+                        message = await claude_client.messages.create(
+                            model=provider_model,
+                            max_tokens=4096,
+                            system=system,
+                            messages=claude_messages,
+                            temperature=0.85,
+                        )
+                    answer = "\\n".join(
+                        block.text for block in message.content
+                        if getattr(block, "type", None) == "text"
+                    ).strip()
                 if not answer:
                     raise ValueError("Claude returned an empty response")
             else:
