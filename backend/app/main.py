@@ -34,6 +34,22 @@ APP_ALLOWED_DEVICE_ID = os.getenv("APP_ALLOWED_DEVICE_ID", "").strip()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
+CLAUDE_API_KEY = os.getenv("CLAUDE_API_KEY", "")
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-6")
+ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/")
+# Render supplies ANTHROPIC_IDENTITY_TOKEN_FILE automatically when federation is enabled.
+CLAUDE_OIDC_CONFIGURED = all(os.getenv(name, "").strip() for name in (
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_ORGANIZATION_ID",
+    "ANTHROPIC_SERVICE_ACCOUNT_ID",
+    "ANTHROPIC_WORKSPACE_ID",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE",
+))
+ANTHROPIC_STATIC_KEY_PRESENT = bool(ANTHROPIC_API_KEY.strip())
+CLAUDE_OIDC_ACTIVE = bool(CLAUDE_OIDC_CONFIGURED and not CLAUDE_API_KEY and not ANTHROPIC_STATIC_KEY_PRESENT)
+CLAUDE_AUTH_AVAILABLE = bool(CLAUDE_API_KEY or ANTHROPIC_STATIC_KEY_PRESENT or CLAUDE_OIDC_ACTIVE)
+CLAUDE_CONFIGURED = bool(CLAUDE_AUTH_AVAILABLE and CLAUDE_MODEL)
 
 def verify_device_id(device_id: str | None) -> None:
     if not APP_ALLOWED_DEVICE_ID:
@@ -56,7 +72,7 @@ class ChatRequest(BaseModel):
     attachmentMimeType: str | None = Field(default=None, max_length=160)
     personality: str = "أنت كاسبر: شخصية مستقلة وذكية وعفوية."
     taskMode: Literal["chat", "analyze", "fix", "deep_search"] = "chat"
-    provider: Literal["casper", "chatgpt"] = "casper"
+    provider: Literal["casper", "chatgpt", "openai", "claude"] = "casper"
 
 class ChatResponse(BaseModel):
     reply: str
@@ -74,6 +90,10 @@ async def health():
         "status": "ok",
         "cloud_configured": bool(API_KEY and MODEL),
         "chatgpt_configured": bool(OPENAI_API_KEY and OPENAI_MODEL),
+        "openai_configured": bool(OPENAI_API_KEY and OPENAI_MODEL),
+        "claude_configured": CLAUDE_CONFIGURED,
+        "claude_oidc_configured": CLAUDE_OIDC_CONFIGURED,
+        "claude_oidc_active": CLAUDE_OIDC_ACTIVE,
         "device_bound": bool(APP_ALLOWED_DEVICE_ID)
     }
 
@@ -86,14 +106,19 @@ async def chat(
     verify_device_id(x_casper_device_id)
     if APP_TOKEN and x_casper_token != APP_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid app token")
-    provider_key = API_KEY if req.provider == "casper" else OPENAI_API_KEY
-    provider_base_url = BASE_URL if req.provider == "casper" else OPENAI_BASE_URL
-    provider_model = MODEL if req.provider == "casper" else OPENAI_MODEL
-    if (req.imageData or req.attachmentData) and (not provider_key or not provider_model):
-        raise HTTPException(status_code=503, detail="Image analysis is not configured for this provider")
-    if not provider_key or not provider_model:
-        if req.provider == "chatgpt":
-            raise HTTPException(status_code=503, detail="ChatGPT provider is not configured on the server")
+    provider = "openai" if req.provider == "chatgpt" else req.provider
+    provider_label = "ChatGPT" if req.provider == "chatgpt" else provider
+    if provider == "claude":
+        provider_key, provider_base_url, provider_model = CLAUDE_API_KEY, ANTHROPIC_BASE_URL, CLAUDE_MODEL
+    elif provider == "openai":
+        provider_key, provider_base_url, provider_model = OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL
+    else:
+        provider_key, provider_base_url, provider_model = API_KEY, BASE_URL, MODEL
+    if (req.imageData or req.attachmentData) and (not (provider_key or (provider == "claude" and CLAUDE_AUTH_AVAILABLE)) or not provider_model):
+        raise HTTPException(status_code=503, detail=f"{provider} image analysis is not configured")
+    if not (provider_key or (provider == "claude" and CLAUDE_OIDC_CONFIGURED)) or not provider_model:
+        if provider != "casper":
+            raise HTTPException(status_code=503, detail=f"{provider} provider is not configured on the server")
         return ChatResponse(reply=local_reply(req.message), source="local",
                             conversationId=req.conversationId, mood="متأمل")
 
@@ -112,10 +137,9 @@ async def chat(
         "deep_search": "وضع البحث المعمق: قارن الأدلة والسيناريوهات، واشرح مصادر عدم اليقين، ولا تدّع وصولاً إلى الويب إذا لم يُرفق دليل.",
     }
     system += "\n" + task_instructions.get(req.taskMode, "وضع المحادثة: اجعل الرد موجزاً ومفيداً.")
-    messages = [{"role": "system", "content": system}]
     if req.memory:
-        messages.append({"role": "system", "content": "ذكريات صرح المستخدم بحفظها: " + " | ".join(req.memory)})
-    messages.extend(turn.model_dump() for turn in req.history)
+        system += "\\nذكريات صرح المستخدم بحفظها: " + " | ".join(req.memory)
+
     user_content = req.message
     if req.attachmentData:
         try:
@@ -144,29 +168,85 @@ async def chat(
         except Exception as exc:
             logger.warning("Attachment extraction failed: %s", exc)
             raise HTTPException(status_code=422, detail="Could not read the attached document") from exc
-    if req.imageData:
-        if not req.imageData.startswith(("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")):
-            raise HTTPException(status_code=422, detail="Unsupported image data")
-        user_content = [
-            {"type": "text", "text": req.message},
-            {"type": "image_url", "image_url": {"url": req.imageData}}
-        ]
-    messages.append({"role": "user", "content": user_content})
+
+    if req.imageData and not req.imageData.startswith(("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")):
+        raise HTTPException(status_code=422, detail="Unsupported image data")
+
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
-            response = await client.post(
-                provider_base_url + "/chat/completions",
-                headers={"Authorization": f"Bearer {provider_key}", "Content-Type": "application/json"},
-                json={"model": provider_model, "messages": messages, "temperature": 0.85}
-            )
-            response.raise_for_status()
-            data = response.json()
-            answer = data["choices"][0]["message"]["content"]
+            if provider == "claude":
+                claude_messages = [turn.model_dump() for turn in req.history]
+                content = [{"type": "text", "text": user_content}]
+                if req.imageData:
+                    header, encoded = req.imageData.split(",", 1)
+                    media_type = header.removeprefix("data:").split(";", 1)[0]
+                    content.append({
+                        "type": "image",
+                        "source": {"type": "base64", "media_type": media_type, "data": encoded}
+                    })
+                claude_messages.append({"role": "user", "content": content})
+                if CLAUDE_API_KEY and not CLAUDE_OIDC_ACTIVE:
+                    # Backward-compatible static-key path; configured OIDC takes priority.
+                    response = await client.post(
+                        provider_base_url + "/v1/messages",
+                        headers={
+                            "x-api-key": provider_key,
+                            "anthropic-version": "2023-06-01",
+                            "content-type": "application/json"
+                        },
+                        json={
+                            "model": provider_model,
+                            "max_tokens": 4096,
+                            "system": system,
+                            "messages": claude_messages,
+                            "temperature": 0.85
+                        }
+                    )
+                    response.raise_for_status()
+                    data = response.json()
+                    answer = "\\n".join(
+                        block.get("text", "") for block in data.get("content", [])
+                        if block.get("type") == "text"
+                    ).strip()
+                else:
+                    # Render OIDC: SDK exchanges and refreshes short-lived credentials.
+                    from anthropic import AsyncAnthropic
+                    async with AsyncAnthropic(base_url=provider_base_url) as claude_client:
+                        message = await claude_client.messages.create(
+                            model=provider_model,
+                            max_tokens=4096,
+                            system=system,
+                            messages=claude_messages,
+                            temperature=0.85,
+                        )
+                    answer = "\\n".join(
+                        block.text for block in message.content
+                        if getattr(block, "type", None) == "text"
+                    ).strip()
+                if not answer:
+                    raise ValueError("Claude returned an empty response")
+            else:
+                messages = [{"role": "system", "content": system}]
+                messages.extend(turn.model_dump() for turn in req.history)
+                if req.imageData:
+                    user_content = [
+                        {"type": "text", "text": user_content},
+                        {"type": "image_url", "image_url": {"url": req.imageData}}
+                    ]
+                messages.append({"role": "user", "content": user_content})
+                response = await client.post(
+                    provider_base_url + "/chat/completions",
+                    headers={"Authorization": f"Bearer {provider_key}", "Content-Type": "application/json"},
+                    json={"model": provider_model, "messages": messages, "temperature": 0.85}
+                )
+                response.raise_for_status()
+                data = response.json()
+                answer = data["choices"][0]["message"]["content"]
         return ChatResponse(reply=answer, source="cloud", conversationId=req.conversationId, mood="متفاعل")
-    except (httpx.HTTPError, KeyError, ValueError) as exc:
-        logger.warning("Cloud model request failed: %s", exc)
-        if req.provider == "chatgpt":
-            raise HTTPException(status_code=502, detail="ChatGPT provider request failed") from exc
+    except Exception as exc:
+        logger.warning("%s model request failed: %s", provider, exc)
+        if provider in {"chatgpt", "openai", "claude"}:
+            raise HTTPException(status_code=502, detail=f"{provider_label} provider request failed") from exc
         if req.imageData:
             raise HTTPException(status_code=502, detail="Image analysis provider failed") from exc
         return ChatResponse(reply=local_reply(req.message), source="local",

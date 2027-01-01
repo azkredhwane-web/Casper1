@@ -69,6 +69,9 @@ interface CasperDao {
     @Query("DELETE FROM saved_memories WHERE fact = :fact")
     suspend fun deleteMemory(fact: String)
 
+    @Query("DELETE FROM saved_memories")
+    suspend fun clearMemories()
+
     @Query("SELECT * FROM mini_apps ORDER BY createdAt DESC")
     suspend fun getMiniApps(): List<MiniAppEntity>
 

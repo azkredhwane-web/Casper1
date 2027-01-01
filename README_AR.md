@@ -25,7 +25,7 @@
 4. من GitHub افتح **Settings → Secrets and variables → Actions → Variables** وأضف متغير `CASPER_API_BASE` بقيمة رابط الخدمة مع `/` في نهايته.
 5. شغّل **Build Casper APK** من تبويب Actions. أو أدخل الرابط مباشرة في حقل `api_base` عند تشغيل workflow يدوياً.
 
-الخدمة السحابية تحتاج `LLM_API_KEY` و`LLM_MODEL` في إعدادات Render لتفعيل إجابات النموذج؛ بدونهما يستجيب الخادم بوضعه المحلي. لا تضع مفتاح النموذج داخل تطبيق Android.
+الخدمة السحابية تحتاج `LLM_API_KEY` و`LLM_MODEL` في إعدادات Render. أزرار OpenAI وClaude تحتاج على التوالي `OPENAI_API_KEY` و`CLAUDE_API_KEY` مع أسماء النماذج. المفاتيح تحفظ على الخادم فقط ولا توضع داخل تطبيق Android. يعرض الخادم حالة تهيئة كل مزود في `/health`.
 
 ## تشغيل Android
 - افتح المجلد في Android Studio حديث.
