@@ -303,3 +303,51 @@ def test_chatgpt_provider_does_not_fallback_when_upstream_fails(monkeypatch):
 
     assert response.status_code == 502
     assert "ChatGPT provider request failed" in response.json()["detail"]
+
+def test_claude_oidc_provider_uses_anthropic_sdk_without_static_key(monkeypatch):
+    import sys
+    import types
+    from types import SimpleNamespace
+    import backend.app.main as main
+
+    monkeypatch.setattr(main, "CLAUDE_API_KEY", "")
+    monkeypatch.setattr(main, "CLAUDE_OIDC_ACTIVE", True)
+    monkeypatch.setattr(main, "CLAUDE_OIDC_CONFIGURED", True)
+    monkeypatch.setattr(main, "CLAUDE_CONFIGURED", True)
+    monkeypatch.setattr(main, "CLAUDE_MODEL", "claude-sonnet-5-6")
+
+    class FakeHTTPClient:
+        def __init__(self, timeout):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, exc_type, exc, traceback):
+            pass
+
+    class FakeMessages:
+        async def create(self, **kwargs):
+            assert kwargs["model"] == "claude-sonnet-5-6"
+            assert kwargs["messages"][-1]["role"] == "user"
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text="رد Claude عبر OIDC")])
+
+    class FakeAnthropicClient:
+        def __init__(self, **kwargs):
+            self.messages = FakeMessages()
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, exc_type, exc, traceback):
+            pass
+
+    fake_sdk = types.ModuleType("anthropic")
+    fake_sdk.AsyncAnthropic = FakeAnthropicClient
+    monkeypatch.setitem(sys.modules, "anthropic", fake_sdk)
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeHTTPClient)
+
+    response = TestClient(app).post("/v1/chat", json={
+        "message": "اختبر Claude",
+        "conversationId": "claude-oidc-session",
+        "provider": "claude"
+    }, headers=DEVICE_HEADERS)
+
+    assert response.status_code == 200
+    assert response.json()["reply"] == "رد Claude عبر OIDC"
