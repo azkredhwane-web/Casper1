@@ -94,11 +94,21 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
         // Migrate legacy plaintext facts once, then remove their old database/preferences copies.
         val legacyFacts = prefs.getStringSet("memory", emptySet()).orEmpty() +
             dao.getMemories().map { it.fact }
-        val encryptedFacts = secureMemory.load()
+        val encryptedFacts = try {
+            secureMemory.load()
+        } catch (exception: Exception) {
+            // Keep legacy copies until a new encrypted write succeeds; a damaged
+            // encrypted file must not prevent the rest of CASPER from starting.
+            Log.e("CasperViewModel", "Unable to read encrypted learning memory", exception)
+            emptyList()
+        }
         memory.addAll((encryptedFacts + legacyFacts).distinct().takeLast(100))
-        if (memory.isNotEmpty()) secureMemory.save(memory)
-        dao.clearMemories()
-        prefs.edit().remove("memory").apply()
+        if (memory.isNotEmpty()) {
+            // Only remove plaintext migration sources after the encrypted commit succeeds.
+            secureMemory.save(memory)
+            dao.clearMemories()
+            prefs.edit().remove("memory").apply()
+        }
         _state.value = _state.value.copy(learnedMemoryCount = memory.size)
     }
 
