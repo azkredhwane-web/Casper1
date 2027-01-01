@@ -454,6 +454,13 @@ private fun CasperTools(
     var providerModel by remember { mutableStateOf("") }
     var providerApiKey by remember { mutableStateOf("") }
     var installedAppFilter by remember { mutableStateOf("") }
+    LaunchedEffect(editingProviderId) {
+        providerConnections.firstOrNull { it.id == editingProviderId }?.let { config ->
+            providerEndpoint = config.endpoint
+            providerModel = config.model
+            providerApiKey = ""
+        }
+    }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onAnalyzeImage(uri, query)
     }
@@ -519,13 +526,6 @@ private fun CasperTools(
                 locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
                 locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
                 else -> null
-            }
-            LaunchedEffect(editingProviderId) {
-                providerConnections.firstOrNull { it.id == editingProviderId }?.let { config ->
-                    providerEndpoint = config.endpoint
-                    providerModel = config.model
-                    providerApiKey = ""
-                }
             }
             val location = provider?.let {
                 try {
