@@ -20,7 +20,7 @@ import com.casper.app.data.ChatMessageEntity
 import com.casper.app.data.ChatRepository
 import com.casper.app.data.ChatTurn
 import com.casper.app.data.DeviceIdentity
-import com.casper.app.data.SavedMemoryEntity
+import com.casper.app.data.SecureMemoryStore
 import com.casper.app.data.SelfUpdateRepository
 import com.casper.app.data.MiniAppEntity
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +49,8 @@ data class CasperState(
     val voiceName: String = "افتراضي",
     val voiceProfile: String = "ثنائي",
     val screenText: String = "",
-    val miniApps: List<MiniAppEntity> = emptyList()
+    val miniApps: List<MiniAppEntity> = emptyList(),
+    val learnedMemoryCount: Int = 0
 )
 
 class CasperViewModel(app: Application) : AndroidViewModel(app) {
@@ -60,6 +61,7 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     private val voicePrefs = app.getSharedPreferences("casper_voice", android.content.Context.MODE_PRIVATE)
     private val database = CasperDatabase.create(app)
     private val dao = database.casperDao()
+    private val secureMemory = SecureMemoryStore(app)
     val deviceBindingId = DeviceIdentity.hashedAndroidId(app)
     private val memory = mutableListOf<String>()
     private var speechReady = false
@@ -89,10 +91,15 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<CasperState> = _state
 
     private val initialization = viewModelScope.async(Dispatchers.IO) {
-        val oldMemory = prefs.getStringSet("memory", emptySet()).orEmpty()
-        dao.insertMemories(oldMemory.map { SavedMemoryEntity(it) })
-        if (oldMemory.isNotEmpty()) prefs.edit().remove("memory").apply()
-        memory.addAll(dao.getMemories().map { it.fact })
+        // Migrate legacy plaintext facts once, then remove their old database/preferences copies.
+        val legacyFacts = prefs.getStringSet("memory", emptySet()).orEmpty() +
+            dao.getMemories().map { it.fact }
+        val encryptedFacts = secureMemory.load()
+        memory.addAll((encryptedFacts + legacyFacts).distinct().takeLast(100))
+        if (memory.isNotEmpty()) secureMemory.save(memory)
+        dao.clearMemories()
+        prefs.edit().remove("memory").apply()
+        _state.value = _state.value.copy(learnedMemoryCount = memory.size)
     }
 
     init {
@@ -528,8 +535,11 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(
                     messages = _state.value.messages + ChatMessage(
                         System.currentTimeMillis(),
-                        if (imageUri != null || capturedBitmap != null) "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات نموذج الصور."
-                        else "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين.",
+                        when {
+                            taskMode == "deep_search" -> "تعذّر البحث على الإنترنت. تحقق من اتصال الشبكة ثم أعد المحاولة؛ لم أستخدم إجابة محلية بديلة."
+                            imageUri != null || capturedBitmap != null -> "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات نموذج الصور."
+                            else -> "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين."
+                        },
                         false,
                         "local"
                     ),
@@ -619,21 +629,30 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
             ?.let { normalized.removePrefix(it).trim().trimEnd('.', '!', '؟') }
         if (!fact.isNullOrBlank()) {
             if (!memory.contains(fact)) {
-                dao.insertMemory(SavedMemoryEntity(fact))
                 memory.add(fact)
-                while (memory.size > 20) {
-                    dao.deleteMemory(memory.removeAt(0))
-                }
+                while (memory.size > 100) memory.removeAt(0)
+                secureMemory.save(memory)
+                _state.value = _state.value.copy(learnedMemoryCount = memory.size)
             }
         }
 
         if (normalized.startsWith("انسَ ") || normalized.startsWith("انسى ")) {
             val forgotten = normalized.removePrefix("انسَ ").removePrefix("انسى ").trim()
             val forgottenFacts = memory.filter { it.contains(forgotten) }
-            forgottenFacts.forEach {
-                dao.deleteMemory(it)
-                memory.remove(it)
-            }
+            forgottenFacts.forEach { memory.remove(it) }
+            secureMemory.save(memory)
+            _state.value = _state.value.copy(learnedMemoryCount = memory.size)
+        }
+    }
+
+    fun learnedMemorySnapshot(): List<String> = memory.toList()
+
+    fun clearLearnedMemory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            initialization.await()
+            memory.clear()
+            secureMemory.clear()
+            _state.value = _state.value.copy(learnedMemoryCount = 0)
         }
     }
 
