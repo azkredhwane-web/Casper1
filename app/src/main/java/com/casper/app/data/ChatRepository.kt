@@ -88,7 +88,7 @@ class ChatRepository(
                 }
             }
         } catch (exception: Exception) {
-            if (provider == "chatgpt" || imageData != null || attachmentData != null) throw exception
+            if (provider in setOf("chatgpt", "openai", "claude") || imageData != null || attachmentData != null) throw exception
             localAnswer(message, conversationId, memory, history, personality, taskMode)
         }
     }
