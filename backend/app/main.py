@@ -105,6 +105,7 @@ async def chat(
     if APP_TOKEN and x_casper_token != APP_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid app token")
     provider = "openai" if req.provider == "chatgpt" else req.provider
+    provider_label = "ChatGPT" if req.provider == "chatgpt" else provider
     if provider == "claude":
         provider_key, provider_base_url, provider_model = CLAUDE_API_KEY, ANTHROPIC_BASE_URL, CLAUDE_MODEL
     elif provider == "openai":
@@ -243,7 +244,7 @@ async def chat(
     except Exception as exc:
         logger.warning("%s model request failed: %s", provider, exc)
         if provider in {"chatgpt", "openai", "claude"}:
-            raise HTTPException(status_code=502, detail=f"{provider} provider request failed") from exc
+            raise HTTPException(status_code=502, detail=f"{provider_label} provider request failed") from exc
         if req.imageData:
             raise HTTPException(status_code=502, detail="Image analysis provider failed") from exc
         return ChatResponse(reply=local_reply(req.message), source="local",
