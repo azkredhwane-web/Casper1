@@ -35,6 +35,7 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
 CLAUDE_API_KEY = os.getenv("CLAUDE_API_KEY", "")
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-6")
 ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/")
 # Render supplies ANTHROPIC_IDENTITY_TOKEN_FILE automatically when federation is enabled.
@@ -45,9 +46,9 @@ CLAUDE_OIDC_CONFIGURED = all(os.getenv(name, "").strip() for name in (
     "ANTHROPIC_WORKSPACE_ID",
     "ANTHROPIC_IDENTITY_TOKEN_FILE",
 ))
-ANTHROPIC_STATIC_KEY_PRESENT = bool(os.getenv("ANTHROPIC_API_KEY", "").strip())
+ANTHROPIC_STATIC_KEY_PRESENT = bool(ANTHROPIC_API_KEY.strip())
 CLAUDE_OIDC_ACTIVE = bool(CLAUDE_OIDC_CONFIGURED and not CLAUDE_API_KEY and not ANTHROPIC_STATIC_KEY_PRESENT)
-CLAUDE_CONFIGURED = bool((CLAUDE_API_KEY or CLAUDE_OIDC_ACTIVE) and CLAUDE_MODEL)
+CLAUDE_CONFIGURED = bool((CLAUDE_API_KEY or ANTHROPIC_STATIC_KEY_PRESENT or CLAUDE_OIDC_ACTIVE) and CLAUDE_MODEL)
 
 def verify_device_id(device_id: str | None) -> None:
     if not APP_ALLOWED_DEVICE_ID:
