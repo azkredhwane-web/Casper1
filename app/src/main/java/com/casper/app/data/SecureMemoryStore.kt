@@ -5,6 +5,10 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import org.json.JSONArray
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -20,6 +24,7 @@ class SecureMemoryStore(context: Context) {
         check(exists() || mkdirs()) { "Cannot create secure memory directory" }
     }
     private val file = File(directory, "learned-memory.enc")
+    private val temporary = File(directory, "learned-memory.tmp")
     private val keyAlias = "casper_learned_memory_v1"
 
     @Synchronized
@@ -44,17 +49,35 @@ class SecureMemoryStore(context: Context) {
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(array.toString().toByteArray(Charsets.UTF_8))
         val output = cipher.iv + encrypted
-        val temporary = File(directory, "learned-memory.tmp")
-        temporary.writeBytes(output)
-        if (file.exists() && !file.delete()) {
-            temporary.delete()
-            error("Cannot replace secure memory file")
+
+        // Flush the complete encrypted payload before replacing the previous file.
+        FileOutputStream(temporary).use { stream ->
+            stream.write(output)
+            stream.fd.sync()
         }
-        check(temporary.renameTo(file)) { "Cannot commit secure memory file" }
+        try {
+            Files.move(
+                temporary.toPath(),
+                file.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                temporary.toPath(),
+                file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
     }
 
     @Synchronized
     fun clear() {
+        if (temporary.exists() && !temporary.delete()) {
+            error("Cannot remove temporary secure memory file")
+        }
         if (file.exists() && !file.delete()) error("Cannot delete secure memory file")
     }
 
