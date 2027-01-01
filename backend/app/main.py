@@ -48,7 +48,8 @@ CLAUDE_OIDC_CONFIGURED = all(os.getenv(name, "").strip() for name in (
 ))
 ANTHROPIC_STATIC_KEY_PRESENT = bool(ANTHROPIC_API_KEY.strip())
 CLAUDE_OIDC_ACTIVE = bool(CLAUDE_OIDC_CONFIGURED and not CLAUDE_API_KEY and not ANTHROPIC_STATIC_KEY_PRESENT)
-CLAUDE_CONFIGURED = bool((CLAUDE_API_KEY or ANTHROPIC_STATIC_KEY_PRESENT or CLAUDE_OIDC_ACTIVE) and CLAUDE_MODEL)
+CLAUDE_AUTH_AVAILABLE = bool(CLAUDE_API_KEY or ANTHROPIC_STATIC_KEY_PRESENT or CLAUDE_OIDC_ACTIVE)
+CLAUDE_CONFIGURED = bool(CLAUDE_AUTH_AVAILABLE and CLAUDE_MODEL)
 
 def verify_device_id(device_id: str | None) -> None:
     if not APP_ALLOWED_DEVICE_ID:
@@ -113,7 +114,7 @@ async def chat(
         provider_key, provider_base_url, provider_model = OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL
     else:
         provider_key, provider_base_url, provider_model = API_KEY, BASE_URL, MODEL
-    if (req.imageData or req.attachmentData) and (not (provider_key or (provider == "claude" and CLAUDE_OIDC_ACTIVE)) or not provider_model):
+    if (req.imageData or req.attachmentData) and (not (provider_key or (provider == "claude" and CLAUDE_AUTH_AVAILABLE)) or not provider_model):
         raise HTTPException(status_code=503, detail=f"{provider} image analysis is not configured")
     if not (provider_key or (provider == "claude" and CLAUDE_OIDC_CONFIGURED)) or not provider_model:
         if provider != "casper":
