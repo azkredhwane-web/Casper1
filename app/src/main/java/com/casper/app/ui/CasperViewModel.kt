@@ -528,8 +528,11 @@ class CasperViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(
                     messages = _state.value.messages + ChatMessage(
                         System.currentTimeMillis(),
-                        if (imageUri != null || capturedBitmap != null) "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات نموذج الصور."
-                        else "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين.",
+                        when {
+                            taskMode == "deep_search" -> "تعذّر البحث على الإنترنت. تحقق من اتصال الشبكة ثم أعد المحاولة؛ لم أستخدم إجابة محلية بديلة."
+                            imageUri != null || capturedBitmap != null -> "تعذّر تحليل الصورة. تحقق من الاتصال وإعدادات نموذج الصور."
+                            else -> "تعذّر حفظ المحادثة على هذا الجهاز. تحقق من مساحة التخزين."
+                        },
                         false,
                         "local"
                     ),
