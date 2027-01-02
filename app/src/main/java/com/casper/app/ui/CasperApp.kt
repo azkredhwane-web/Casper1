@@ -45,10 +45,18 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,6 +75,12 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.rememberDrawerState
 import coil.compose.AsyncImage
 import com.casper.app.data.ChatMessage
 import com.casper.app.data.ProviderConnectionSummary
@@ -76,6 +90,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val Navy = Color(0xFF101827)
 private val Panel = Color(0xFF1D2A3D)
@@ -102,6 +117,8 @@ private fun mediaReadPermissions(): Array<String> = when {
 fun CasperApp(vm: CasperViewModel) {
     val context = LocalContext.current
     val state by vm.state.collectAsState()
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
     var showDreams by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
@@ -123,7 +140,88 @@ fun CasperApp(vm: CasperViewModel) {
         showTemplates = selectedScreen == "templates"
     }
 
+    fun openDrawerScreen(screen: String) {
+        selectScreen(screen)
+        scope.launch { drawerState.close() }
+    }
+
     Surface(Modifier.fillMaxSize(), color = Navy) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                scrimColor = Color.Black.copy(alpha = 0.62f),
+                drawerContent = {
+                    ModalDrawerSheet(
+                        modifier = Modifier.widthIn(max = 300.dp).fillMaxHeight(),
+                        drawerContainerColor = Color(0xFF071A3C),
+                        drawerContentColor = Color.White
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "المحادثة",
+                                modifier = Modifier.weight(1f),
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            IconButton(onClick = { scope.launch { drawerState.close() } }) {
+                                Icon(Icons.Default.Close, contentDescription = "إغلاق القائمة", tint = Color(0xFF8CA6D1))
+                            }
+                        }
+                        HorizontalDivider(color = Color(0xFF23436F))
+                        NavigationDrawerItem(
+                            label = { Text("المحادثة") },
+                            selected = !showDreams && !showTools && !showGames && !showTemplates,
+                            onClick = { openDrawerScreen("chat") },
+                            icon = { Icon(Icons.Default.ChatBubbleOutline, contentDescription = null) },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = Color(0xFF123C73),
+                                selectedIconColor = Cyan,
+                                selectedTextColor = Color.White,
+                                unselectedIconColor = Color(0xFF8CA6D1),
+                                unselectedTextColor = Color.White
+                            )
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("مساحة الملفات والتنزيلات") },
+                            selected = false,
+                            onClick = { openDrawerScreen("tools") },
+                            icon = { Icon(Icons.Default.FolderOpen, contentDescription = null) }
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("إدارة الهاتف والصلاحيات") },
+                            selected = false,
+                            onClick = { openDrawerScreen("tools") },
+                            icon = { Icon(Icons.Default.Shield, contentDescription = null) }
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("مراقبة التطبيق وسجل الأخطاء") },
+                            selected = false,
+                            onClick = { openDrawerScreen("tools") },
+                            icon = { Icon(Icons.Default.BugReport, contentDescription = null) }
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            color = Color(0xFF23436F)
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("مزوّدات الذكاء الاصطناعي") },
+                            selected = false,
+                            onClick = { openDrawerScreen("tools") },
+                            icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) }
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("المظهر والتفاعلات") },
+                            selected = false,
+                            onClick = { openDrawerScreen("tools") },
+                            icon = { Icon(Icons.Default.Palette, contentDescription = null) }
+                        )
+                    }
+                }
+            ) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth()
@@ -146,6 +244,12 @@ fun CasperApp(vm: CasperViewModel) {
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+                IconButton(
+                    onClick = { scope.launch { drawerState.open() } },
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "فتح القائمة", tint = Cyan)
                 }
                 IconButton(
                     onClick = { showRobotWindow = !showRobotWindow },
@@ -385,6 +489,8 @@ fun CasperApp(vm: CasperViewModel) {
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF10264A))
                 )
             }
+        }
+    }
         }
     }
 }
